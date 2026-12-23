@@ -12,10 +12,10 @@ import { typeLabel } from "@/lib/titles";
 const OPENAI_MODEL = "gpt-6.1-terra";
 /**
  * Free models, tried in order because free hosts are often busy. In December 2026 none of these hosts
- * trained on prompts. The first keeps nothing; Google keeps prompts for 55 days. The free version of a
+ * trained on prompts. The first keeps nothing; Google keeps prompts for 55 days and Recursive for 30. The free version of a
  * model can have looser terms than the paid one, so check the free version's own policy before switching.
  */
-const OPENROUTER_MODELS = ["z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"];
+const OPENROUTER_MODELS = ["z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "recursive/flint-v1.1:free"];
 /** Leaves time for the TMDB lookups within a 60 second request. */
 const TIMEOUT_MS = 45_000;
 /** How long to leave the AI alone after it turns us away without saying when to come back. */
@@ -145,7 +145,14 @@ function describeProblem(error: unknown): string {
   if (error.status === undefined) return "unreachable";
   const details = `${error.message} ${JSON.stringify(error.error ?? "")}`;
   const cause = KNOWN_CAUSES.find(([pattern]) => pattern.test(details))?.[1];
-  return `error-${error.status}${cause ? `-${cause}` : ""}`;
+  const { provider_name: host, retry_after_seconds: wait } = (error.error as { metadata?: { provider_name?: unknown; retry_after_seconds?: unknown } } | undefined)?.metadata ?? {};
+  return [
+    `error-${error.status}${cause ? `-${cause}` : ""}`,
+    typeof host === "string" && `(${host.replace(/[^\w .-]/g, "")})`,
+    typeof wait === "number" && `retry in ${Math.ceil(wait)}s`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** Why the AI isn't being used, in a form that gives nothing away, or "ok". */
