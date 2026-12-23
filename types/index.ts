@@ -100,7 +100,7 @@ export interface Filters {
 
 export interface SearchResponse {
   results: TitleSummary[];
-  source: "tmdb" | "sample";
+  source: "tmdb" | "wikipedia" | "sample";
 }
 
 export interface RecommendResponse {

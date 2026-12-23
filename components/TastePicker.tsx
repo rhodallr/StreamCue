@@ -57,14 +57,14 @@ export function TastePicker({ starters }: { starters: TitleSummary[] }) {
 
   return (
     <>
-      <TitleSearch isSelected={isSelected} onToggle={toggleTitle} />
-
-      <section aria-labelledby="titles-heading" className="mt-10">
+      <section aria-labelledby="titles-heading">
         <h2 id="titles-heading" className="text-xl font-semibold tracking-tight">
           What have you loved?
         </h2>
+        <p className="mt-1 mb-4 text-muted">Search for anything you’ve seen, or pick from these.</p>
+        <TitleSearch isSelected={isSelected} onToggle={toggleTitle} />
         {atLimit && (
-          <p role="status" className="mt-1 text-sm text-muted">
+          <p role="status" className="mt-3 text-sm text-muted">
             That’s the limit of {MAX_TITLES} titles. Remove one to add another.
           </p>
         )}

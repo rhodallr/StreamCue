@@ -29,7 +29,7 @@ Open http://localhost:3000.
 | Name | Needed for | Where to get it |
 | --- | --- | --- |
 | `OPENAI_API_KEY` | AI picks and "why you'll like this" lines | [OpenAI dashboard](https://platform.openai.com/api-keys) |
-| `TMDB_API_KEY` | Posters, ratings, full search and streaming availability | [TMDB settings](https://www.themoviedb.org/settings/api) (API key or read access token) |
+| `TMDB_API_KEY` | Posters, ratings and streaming availability | [TMDB settings](https://www.themoviedb.org/settings/api) (API key or read access token) |
 | `NEXT_PUBLIC_REGION` | Availability and currency, `GB` by default | Two-letter country code, such as `US` |
 | `OPENAI_MODEL` | Optional model override, `gpt-6.1-terra` by default | [OpenAI models](https://developers.openai.com/api/docs/models) |
 
@@ -41,6 +41,8 @@ What you get with each combination:
 | TMDB only | TMDB's related titles and top-rated lists | TMDB |
 | OpenAI only | OpenAI | Sample data where a title is known, otherwise blank |
 | Neither | Built-in samples | Sample data |
+
+Title search uses TMDB when its key is set and Wikipedia otherwise, so it finds any well-known title without a key, just without posters.
 
 If a service fails, the app drops to the next option instead of showing an error.
 
@@ -84,7 +86,9 @@ components/           Interface components
 lib/
   recommend.ts        Chooses between OpenAI, TMDB and samples
   recommend-local.ts  Ranking and search for the sample data
-  openai.ts, tmdb.ts  API clients (server only)
+  search.ts           Title search across TMDB, Wikipedia and samples
+  openai.ts, tmdb.ts, wikipedia.ts
+                      API clients (server only)
   mock-data.ts        Sample titles
   constants.ts        Platforms, genres, moods and limits
   region.ts           Countries, currencies and typical prices

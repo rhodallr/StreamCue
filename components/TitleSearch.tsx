@@ -17,7 +17,7 @@ interface Outcome {
   failed: boolean;
 }
 
-const DEBOUNCE_MS = 300;
+const DEBOUNCE_MS = 200;
 
 export function TitleSearch({ isSelected, onToggle }: TitleSearchProps) {
   const listId = useId();
@@ -92,7 +92,7 @@ export function TitleSearch({ isSelected, onToggle }: TitleSearchProps) {
         aria-autocomplete="list"
         aria-activedescendant={showPanel && active >= 0 ? `${listId}-${active}` : undefined}
         autoComplete="off"
-        placeholder="Search a movie or series you liked"
+        placeholder="Start typing a movie or series"
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -126,7 +126,7 @@ export function TitleSearch({ isSelected, onToggle }: TitleSearchProps) {
                   <Poster title={title.title} url={title.posterUrl} sizes="36px" variant="thumb" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{title.title}</span>
+                  <span className="line-clamp-2 leading-tight font-semibold">{title.title}</span>
                   <span className="block text-sm text-muted">
                     {title.year && `${title.year}, `}
                     {typeLabel(title.type)}
