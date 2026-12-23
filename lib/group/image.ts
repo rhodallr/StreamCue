@@ -61,6 +61,17 @@ function wrap(context: Context, text: string, width: number, maxLines: number): 
   });
 }
 
+/** Narrows the text as far as it can go without another line, so no name is left alone on the last one. */
+function wrapEvenly(context: Context, text: string, width: number, maxLines: number): string[] {
+  let best = wrap(context, text, width, maxLines);
+  for (let narrower = width * 0.95; narrower > width * 0.4; narrower *= 0.95) {
+    const lines = wrap(context, text, narrower, maxLines);
+    if (lines.length > best.length || lines.join(" ") !== text) break;
+    best = lines;
+  }
+  return best;
+}
+
 function drawLines(context: Context, lines: readonly string[], x: number, y: number, lineHeight: number): void {
   lines.forEach((line, index) => context.fillText(line, x, y + index * lineHeight));
 }
@@ -116,9 +127,11 @@ function drawLogo(context: Context, x: number, y: number): void {
   context.fillText("StreamCue", x + 70, y + 35);
 }
 
-/** Series have too much to say about length for a caption, so only films show it. */
-const describe = (item: Recommendation) =>
-  [item.type === "movie" ? "" : typeLabel(item.type), item.year, item.type === "movie" && describeLength(item)].filter(Boolean).join(" · ");
+/** A film's length fits in a caption; a series' seasons and episodes don't. */
+function describe(item: Recommendation): string {
+  const length = item.type === "movie" ? describeLength(item) : "";
+  return [length || typeLabel(item.type), item.year].filter(Boolean).join(" · ");
+}
 
 function columnsFor(count: number): number {
   if (count <= 1) return 1;
@@ -131,7 +144,8 @@ export async function drawMatchImage({ names, matches, pick }: MatchImageOptions
   const items = pick ? [pick.item] : matches;
   const [posters] = await Promise.all([
     Promise.all(items.map((item) => loadPoster(item.posterUrl))),
-    ...[500, 700, 800].map((weight) => document.fonts.load(font(40, weight))),
+    // Rejects on phones without Arial, which backs up the main font, so carry on with what has loaded.
+    ...[500, 700, 800].map((weight) => document.fonts.load(font(40, weight)).catch(() => [])),
   ]);
 
   const canvas = document.createElement("canvas");
@@ -146,7 +160,7 @@ export async function drawMatchImage({ names, matches, pick }: MatchImageOptions
   do {
     headlineSize -= 8;
     context.font = font(headlineSize, 800);
-    headline = wrap(context, listNames(names), inner, 10);
+    headline = wrapEvenly(context, listNames(names), inner, 10);
   } while (headline.length > 3 && headlineSize > 52);
   const headlineTop = MARGIN + 44 + 76;
   const headlineBottom = headlineTop + headline.length * headlineSize * 0.98;
@@ -160,7 +174,7 @@ export async function drawMatchImage({ names, matches, pick }: MatchImageOptions
   const detailSize = Math.round(titleSize * 0.72);
   const captionWidth = columns === 1 ? inner : posterWidth;
   context.font = font(titleSize, 700);
-  const captions = items.map((item) => wrap(context, item.title, captionWidth, 2));
+  const captions = items.map((item) => wrap(context, item.title, captionWidth, 3));
   const captionHeight = 28 + Math.max(...captions.map((lines) => lines.length)) * titleSize * 1.12 + detailSize * 1.4;
   const rows = Math.ceil(items.length / columns);
   const rowHeight = posterHeight + captionHeight + GAP;

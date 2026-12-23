@@ -21,7 +21,7 @@ export function SelectionBar({ selection, onClear, canSwipeTogether }: Selection
     vibes > 0 && plural(vibes, "vibe"),
   ].filter(Boolean);
   const buttonClass =
-    "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-3 max-sm:grow font-semibold whitespace-nowrap transition-colors sm:px-5";
+    "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-3 max-sm:grow max-sm:px-2.5 max-sm:text-sm font-semibold whitespace-nowrap transition-colors sm:px-5";
 
   return (
     <section
@@ -45,9 +45,8 @@ export function SelectionBar({ selection, onClear, canSwipeTogether }: Selection
             className={`${buttonClass} border border-line bg-surface hover:border-muted/60 hover:bg-line`}
           >
             <Users className="size-4" aria-hidden="true" />
-            <span>
-              <span className="max-sm:sr-only">Swipe with</span> <span className="max-sm:capitalize">friends</span>
-            </span>
+            <span className="sm:hidden">With friends</span>
+            <span className="max-sm:hidden">Swipe with friends</span>
           </Link>
         )}
         {empty ? (
