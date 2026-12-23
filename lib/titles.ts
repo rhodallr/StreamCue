@@ -1,4 +1,4 @@
-import type { MediaType, TitleRef } from "@/types";
+import type { MediaType, TitleDetails, TitleRef } from "@/types";
 
 export function normalizeTitle(title: string): string {
   return title
@@ -26,6 +26,22 @@ export function matchesTyping(title: string, query: string): boolean {
 
 export function includesTitle(list: readonly TitleRef[], title: TitleRef): boolean {
   return list.some((entry) => isSameTitle(entry, title));
+}
+
+function formatMinutes(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  return [hours > 0 && `${hours}h`, minutes % 60 > 0 && `${minutes % 60}m`].filter(Boolean).join(" ");
+}
+
+const count = (number: number, noun: string) => `${number} ${noun}${number === 1 ? "" : "s"}`;
+
+/** "2h 28m" for a film, or "5 seasons · 62 episodes · about 48h in total" for a series. */
+export function describeLength({ type, runtime, seasons, episodes }: Pick<TitleDetails, "type" | "runtime" | "seasons" | "episodes">): string {
+  if (type === "movie") return runtime ? formatMinutes(runtime) : "";
+  const total = runtime && (runtime < 600 ? formatMinutes(Math.round(runtime / 5) * 5) : `${Math.round(runtime / 60)}h`);
+  return [seasons && count(seasons, "season"), episodes && count(episodes, "episode"), total && `about ${total} in total`]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function typeLabel(type: MediaType): string {

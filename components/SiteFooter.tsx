@@ -18,7 +18,15 @@ export function SiteFooter() {
         <a href="https://creativecommons.org/licenses/by-nc/4.0/" className="underline underline-offset-2 hover:text-ink">
           CC BY-NC 4.0
         </a>
-        .
+        . Missing Rotten Tomatoes scores come from{" "}
+        <a href="https://en.wikipedia.org" className="underline underline-offset-2 hover:text-ink">
+          Wikipedia
+        </a>{" "}
+        (
+        <a href="https://creativecommons.org/licenses/by-sa/4.0/" className="underline underline-offset-2 hover:text-ink">
+          CC BY-SA 4.0
+        </a>
+        ).
       </p>
     </footer>
   );

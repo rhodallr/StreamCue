@@ -12,7 +12,7 @@ export interface ResultsSnapshot {
   exhausted: boolean;
 }
 
-const PREFIX = "streamcue:v2:";
+const PREFIX = "streamcue:v3:";
 
 /** Reloading or returning to a results page shouldn't pay for a new set of recommendations. */
 export function readSnapshot(key: string): ResultsSnapshot | null {

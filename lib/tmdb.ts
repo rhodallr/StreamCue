@@ -46,7 +46,13 @@ type TmdbOfferKind = "flatrate" | "free" | "ads" | "rent" | "buy";
 
 interface TmdbDetails extends TmdbListItem {
   imdb_id?: string | null;
-  external_ids?: { imdb_id?: string | null };
+  external_ids?: { imdb_id?: string | null; wikidata_id?: string | null };
+  runtime?: number | null;
+  number_of_seasons?: number;
+  number_of_episodes?: number;
+  episode_run_time?: number[];
+  last_episode_to_air?: { runtime?: number | null } | null;
+  "season/1"?: { episodes?: { runtime?: number | null }[] };
   genres?: { id: number }[];
   vote_average?: number;
   "watch/providers"?: {
@@ -180,10 +186,23 @@ function toGenres(details: TmdbDetails, type: MediaType): Genre[] {
     .map(([genre]) => genre);
 }
 
+/** TMDB has no total for a series, so this multiplies a typical episode by the number of episodes. */
+function toRuntime(details: TmdbDetails, type: MediaType): number | null {
+  if (type === "movie") return details.runtime || null;
+  const firstSeason = (details["season/1"]?.episodes ?? []).flatMap(({ runtime }) => runtime || []);
+  // A finale can run far longer than the rest, so the latest episode is the last resort.
+  const lengths = [firstSeason, details.episode_run_time ?? [], [details.last_episode_to_air?.runtime ?? 0]]
+    .map((list) => list.filter((minutes) => minutes > 0))
+    .find((list) => list.length > 0);
+  if (!lengths || !details.number_of_episodes) return null;
+  const average = lengths.reduce((sum, minutes) => sum + minutes, 0) / lengths.length;
+  return Math.round(average * details.number_of_episodes);
+}
+
 export async function getTmdbDetails(match: Pick<TmdbMatch, "tmdbId" | "type">): Promise<TitleDetails | null> {
   const details = await tmdb<TmdbDetails>(
     `/${match.type}/${match.tmdbId}`,
-    { append_to_response: "watch/providers,external_ids" },
+    { append_to_response: `watch/providers,external_ids${match.type === "tv" ? ",season/1" : ""}` },
     6 * HOUR,
   );
   const summary = toMatch(details, match.type);
@@ -192,6 +211,10 @@ export async function getTmdbDetails(match: Pick<TmdbMatch, "tmdbId" | "type">):
   return {
     id, title, year, type, posterUrl,
     imdbId: details.imdb_id || details.external_ids?.imdb_id || null,
+    wikidataId: details.external_ids?.wikidata_id || null,
+    runtime: toRuntime(details, type),
+    seasons: details.number_of_seasons || null,
+    episodes: details.number_of_episodes || null,
     genres: toGenres(details, type),
     rating: details.vote_count && details.vote_average ? Math.round(details.vote_average * 10) / 10 : null,
     offers: toOffers(details),

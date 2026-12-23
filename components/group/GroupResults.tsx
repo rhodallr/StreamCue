@@ -10,7 +10,7 @@ import { Poster } from "@/components/Poster";
 import { Ratings } from "@/components/Ratings";
 import { WatchInfo } from "@/components/WatchInfo";
 import { saveTitle, useLibrary } from "@/lib/library";
-import { includesTitle, listNames, typeLabel } from "@/lib/titles";
+import { describeLength, includesTitle, listNames, typeLabel } from "@/lib/titles";
 
 interface GroupResultsProps {
   state: GroupState;
@@ -95,9 +95,10 @@ export function GroupResults({ state, matches, onRestart }: GroupResultsProps) {
         <div>
           <p className="text-lg text-pretty text-muted">You didn’t match on anything, so here’s one title with something for each of you.</p>
           <h1 className="mt-2 text-4xl leading-none font-extrabold tracking-tight text-balance sm:text-6xl">{item.title}</h1>
-          <p className="mt-3 mb-4 text-muted">
+          <p className="mt-3 text-muted">
             {[typeLabel(item.type), item.year, item.genres.slice(0, 3).join(", ")].filter(Boolean).join(" · ")}
           </p>
+          <p className="mb-4 font-medium">{describeLength(item)}</p>
           <Ratings item={item} />
           <dl className="mt-6 max-w-xl space-y-4">
             {reasons.map(({ memberId, name, reason }) => (

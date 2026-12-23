@@ -1,6 +1,5 @@
 import "server-only";
 
-import type { CriticRatings } from "@/types";
 
 const WEEK = 7 * 24 * 60 * 60;
 
@@ -21,7 +20,7 @@ function toNumber(value: string | undefined): number | null {
   return Number.isFinite(number) ? number : null;
 }
 
-export async function getCriticRatings(imdbId: string): Promise<CriticRatings> {
+export async function getOmdbScores(imdbId: string): Promise<{ imdb: number | null; rottenTomatoes: number | null }> {
   const params = new URLSearchParams({ i: imdbId, apikey: process.env.OMDB_API_KEY?.trim() ?? "" });
   // Cached for a week, because the free plan allows 1,000 lookups a day.
   const response = await fetch(`https://www.omdbapi.com/?${params}`, {

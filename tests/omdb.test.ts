@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { getCriticRatings } from "@/lib/omdb";
+import { getOmdbScores } from "@/lib/omdb";
 
 const stub = (body: unknown) => vi.stubGlobal("fetch", async () => new Response(JSON.stringify(body)));
 
@@ -14,15 +14,15 @@ it("reads both scores", async () => {
       { Source: "Rotten Tomatoes", Value: "87%" },
     ],
   });
-  expect(await getCriticRatings("tt1375666")).toEqual({ imdb: 8.8, rottenTomatoes: 87 });
+  expect(await getOmdbScores("tt1375666")).toEqual({ imdb: 8.8, rottenTomatoes: 87 });
 });
 
 it("leaves out scores OMDb doesn't have", async () => {
   stub({ Response: "True", imdbRating: "N/A", Ratings: [] });
-  expect(await getCriticRatings("tt0000001")).toEqual({ imdb: null, rottenTomatoes: null });
+  expect(await getOmdbScores("tt0000001")).toEqual({ imdb: null, rottenTomatoes: null });
 });
 
 it("reports a used-up daily limit as a failure, so it isn't mistaken for a missing score", async () => {
   stub({ Response: "False", Error: "Request limit reached!" });
-  await expect(getCriticRatings("tt0000001")).rejects.toThrow("Request limit reached!");
+  await expect(getOmdbScores("tt0000001")).rejects.toThrow("Request limit reached!");
 });

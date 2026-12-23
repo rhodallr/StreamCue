@@ -1,7 +1,7 @@
 import type { Recommendation } from "@/types";
 import { Poster } from "@/components/Poster";
 import { WatchInfo } from "@/components/WatchInfo";
-import { typeLabel } from "@/lib/titles";
+import { describeLength, typeLabel } from "@/lib/titles";
 
 export function MatchList({ matches }: { matches: readonly Recommendation[] }) {
   return (
@@ -13,7 +13,8 @@ export function MatchList({ matches }: { matches: readonly Recommendation[] }) {
           </div>
           <div className="min-[26rem]:mt-3">
             <h3 className="leading-tight font-semibold text-balance">{item.title}</h3>
-            <p className="mt-0.5 mb-2 text-sm text-muted">{[typeLabel(item.type), item.year].filter(Boolean).join(" · ")}</p>
+            <p className="mt-0.5 text-sm text-muted">{[typeLabel(item.type), item.year].filter(Boolean).join(" · ")}</p>
+            <p className="mb-2 text-sm">{describeLength(item)}</p>
             <WatchInfo item={item} availability="all" />
           </div>
         </li>

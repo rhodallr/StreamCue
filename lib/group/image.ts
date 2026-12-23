@@ -1,6 +1,6 @@
 import type { Recommendation } from "@/types";
 import type { BridgePick } from "@/types/group";
-import { listNames, typeLabel } from "@/lib/titles";
+import { describeLength, listNames, typeLabel } from "@/lib/titles";
 
 const WIDTH = 1080;
 const MARGIN = 72;
@@ -116,7 +116,9 @@ function drawLogo(context: Context, x: number, y: number): void {
   context.fillText("StreamCue", x + 70, y + 35);
 }
 
-const describe = (item: Recommendation) => [typeLabel(item.type), item.year].filter(Boolean).join(" · ");
+/** Series have too much to say about length for a caption, so only films show it. */
+const describe = (item: Recommendation) =>
+  [item.type === "movie" ? "" : typeLabel(item.type), item.year, item.type === "movie" && describeLength(item)].filter(Boolean).join(" · ");
 
 function columnsFor(count: number): number {
   if (count <= 1) return 1;

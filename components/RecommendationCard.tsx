@@ -3,7 +3,7 @@ import type { AvailabilityFilter, Decision, Recommendation } from "@/types";
 import { Poster } from "@/components/Poster";
 import { Ratings } from "@/components/Ratings";
 import { WatchInfo } from "@/components/WatchInfo";
-import { typeLabel } from "@/lib/titles";
+import { describeLength, typeLabel } from "@/lib/titles";
 
 interface RecommendationCardProps {
   item: Recommendation;
@@ -27,6 +27,7 @@ export function RecommendationCard({ item, availability, onDecide }: Recommendat
         <div>
           <h2 className="text-lg leading-tight font-semibold tracking-tight">{item.title}</h2>
           <p className="mt-1 text-sm text-muted">{[typeLabel(item.type), item.year].filter(Boolean).join(" · ")}</p>
+          {describeLength(item) && <p className="mt-0.5 text-sm font-medium">{describeLength(item)}</p>}
         </div>
         <Ratings item={item} />
         <p className="text-sm leading-relaxed text-pretty">{item.reason}</p>

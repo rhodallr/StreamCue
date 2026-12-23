@@ -43,7 +43,7 @@ What you get with each combination:
 | OpenAI only | OpenAI | Sample data where a title is known, otherwise blank |
 | Neither | Built-in samples | Sample data |
 
-`OMDB_API_KEY` works alongside any of these. Without it, cards show the TMDB score and link to IMDb and Rotten Tomatoes. OMDb rarely has Rotten Tomatoes scores for TV series, so those show a link instead.
+`OMDB_API_KEY` works alongside any of these. Without it, cards show the TMDB score and link to IMDb and Rotten Tomatoes. OMDb has few Rotten Tomatoes scores for TV series, so missing ones are read from the title's Wikipedia article. A label such as "season average" says what the score covers.
 
 Title search uses TMDB, with a list of its most popular titles to complete unfinished names, and Wikipedia to catch typos. Without a TMDB key it uses Wikipedia alone, so it still finds well-known titles, just without posters.
 
@@ -93,7 +93,7 @@ lib/
   recommend.ts        Chooses between OpenAI, TMDB and samples
   recommend-local.ts  Ranking and search for the sample data
   search.ts           Title search across TMDB, Wikipedia and samples
-  openai.ts, tmdb.ts, omdb.ts, wikipedia.ts
+  openai.ts, tmdb.ts, omdb.ts, wikipedia.ts, wikipedia-ratings.ts
                       API clients (server only)
   mock-data.ts        Sample titles
   constants.ts        Platforms, genres, moods and limits

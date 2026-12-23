@@ -56,8 +56,8 @@ export function recommendFromSamples(
 }
 
 export function toDetails(sample: SampleTitle): TitleDetails {
-  const { id, title, year, type, posterUrl, imdbId, genres, rating, offers, watchUrl } = sample;
-  return { id, title, year, type, posterUrl, imdbId, genres, rating, offers, watchUrl };
+  const { id, title, year, type, posterUrl, imdbId, wikidataId, genres, rating, offers, watchUrl, runtime, seasons, episodes } = sample;
+  return { id, title, year, type, posterUrl, imdbId, wikidataId, genres, rating, offers, watchUrl, runtime, seasons, episodes };
 }
 
 export function findSample(ref: TitleRef): SampleTitle | undefined {

@@ -103,7 +103,7 @@ function Message({ title, body, children }: { title: string; body: string; child
 function LoadingCard() {
   return (
     <div aria-hidden="true" className="mx-auto w-full max-w-sm animate-pulse overflow-hidden rounded-3xl border border-line bg-surface">
-      <div className="h-[clamp(13rem,42dvh,27rem)] bg-raised" />
+      <div className="h-[clamp(11rem,32dvh,24rem)] bg-raised" />
       <div className="space-y-3 p-4">
         <div className="h-5 w-2/3 rounded bg-raised" />
         <div className="h-3 w-1/2 rounded bg-raised" />
@@ -372,7 +372,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
   }
 
   return (
-    <div className="pt-5 sm:pt-10">
+    <div className={view === "swipe" ? "pt-3 lg:pt-10" : "pt-5 sm:pt-10"}>
       <div className="flex items-center justify-between gap-4 text-sm">
         <Link href={`/?${selectionKey}`} className="inline-flex items-center gap-1.5 text-muted hover:text-ink">
           <ArrowLeft className="size-4" aria-hidden="true" />
@@ -389,7 +389,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
         )}
       </div>
       <div className="mt-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-3 sm:mt-3">
-        <div className="min-w-0">
+        <div className={`min-w-0 ${view === "swipe" ? "max-lg:sr-only" : ""}`}>
           <h1 className="text-2xl font-bold tracking-tight sm:text-4xl">Watch next</h1>
           <p className="mt-1 line-clamp-1 max-w-2xl text-muted sm:mt-2 sm:line-clamp-2">
             Based on {describeSelection(selection)}
@@ -422,7 +422,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
       {renderNotice()}
 
       <div
-        className={`mt-5 gap-8 sm:mt-6 lg:grid ${
+        className={`mt-4 gap-8 lg:mt-6 lg:grid ${
           view === "swipe" ? "lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_19rem]" : "lg:grid-cols-[16rem_minmax(0,1fr)]"
         }`}
       >
