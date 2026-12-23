@@ -263,16 +263,17 @@ function toDetails(details: TmdbDetails, mediaType: MediaType): TitleDetails | n
   };
 }
 
-/** The keyword with exactly this name, allowing for a plural and for places filed as "paris, france". */
-export async function findKeyword(name: string): Promise<Keyword | null> {
-  for (const wanted of new Set([name, name.replace(/s$/, "")])) {
-    const { results = [] } = await tmdb<{ results?: Keyword[] }>("/search/keyword", { query: wanted }, WEEK);
-    const match =
-      results.find((keyword) => keyword.name.toLowerCase() === wanted) ??
-      results.find((keyword) => keyword.name.toLowerCase().startsWith(`${wanted}, `));
-    if (match) return match;
-  }
-  return null;
+/**
+ * TMDB often files one idea under several keywords, such as "paris" and "paris, france", so this returns
+ * every keyword that means exactly this, allowing for a plural.
+ */
+export async function findKeywords(name: string): Promise<number[]> {
+  const names = [...new Set([name, name.replace(/s$/, "")])];
+  const lists = await Promise.all(names.map((query) => tmdb<{ results?: Keyword[] }>("/search/keyword", { query }, WEEK)));
+  const matches = lists
+    .flatMap(({ results = [] }) => results)
+    .filter((keyword) => names.some((wanted) => keyword.name.toLowerCase() === wanted || keyword.name.toLowerCase().startsWith(`${wanted}, `)));
+  return [...new Set(matches.map(({ id }) => id))].slice(0, 5);
 }
 
 export async function getRelated(match: TmdbMatch, page: number): Promise<TmdbMatch[]> {
@@ -311,11 +312,13 @@ export interface DiscoverQuery {
   everyGenre?: boolean;
   /** Matches titles with any of these. */
   keywords?: readonly number[];
+  /** Asks for titles with all the keywords instead. */
+  everyKeyword?: boolean;
   minVotes: number;
 }
 
 export async function discover(
-  { type, genres = [], everyGenre = false, keywords = [], minVotes }: DiscoverQuery,
+  { type, genres = [], everyGenre = false, keywords = [], everyKeyword = false, minVotes }: DiscoverQuery,
   { platforms, availability }: Pick<Filters, "platforms" | "availability">,
   page: number,
 ): Promise<TmdbPage> {
@@ -336,7 +339,7 @@ export async function discover(
       include_adult: "false",
       page: String(page),
       ...(genreIds.length > 0 && { with_genres: [...new Set(genreIds)].join(everyGenre ? "," : "|") }),
-      ...(keywords.length > 0 && { with_keywords: keywords.join("|") }),
+      ...(keywords.length > 0 && { with_keywords: keywords.join(everyKeyword ? "," : "|") }),
       ...(providerIds.length > 0 && { with_watch_providers: providerIds.join("|") }),
       ...(monetization && { with_watch_monetization_types: monetization }),
       ...((providerIds.length > 0 || monetization) && { watch_region: REGION.code }),

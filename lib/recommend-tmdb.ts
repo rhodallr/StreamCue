@@ -9,7 +9,7 @@ import {
   discover, findOnTmdb, getDetailsAndKeywords, getRelated, hasGenre,
   type DiscoverQuery, type Keyword, type TmdbMatch,
 } from "@/lib/tmdb";
-import { readVibe, readVibeKeywords } from "@/lib/vibe";
+import { findGenres, findTheme, readVibe, type Vibe } from "@/lib/vibe";
 
 /**
  * Recommendations without AI. Several sources each suggest titles: what viewers of the picks also liked,
@@ -27,6 +27,10 @@ const MAX_LOOKUPS = 80;
 /** Each round widens the search, for when strict filters leave too little. */
 const ROUNDS = [1, 2, 3] as const;
 const CHANCE = 0.45;
+/** One slow search shouldn't hold up the rest. */
+const PATIENCE_MS = 3000;
+/** Share of the usual number of votes a title needs. */
+const REACH = { broad: 1, niche: 0.2, rare: 0.03 } as const;
 
 /** Keywords about how a title was made or how it feels, which don't say what it's about. */
 const NOT_A_THEME =
@@ -37,6 +41,8 @@ const NOT_FOR_CARDS = /\b(?:period|lgbt\w*|gay|lesbian|romantic|allegory|tragedy
 
 interface Seed {
   match: TmdbMatch;
+  /** TMDB has no Romance, Thriller or Horror for series, so those are read from the keywords. */
+  genres: Genre[];
   keywords: Keyword[];
 }
 
@@ -55,19 +61,29 @@ type Origin = Partial<{ because: string; mood: string; vibe: string }>;
 interface Lane extends Origin {
   query: Omit<DiscoverQuery, "minVotes">;
   weight: number;
-  /** For themes, which few titles have. */
-  niche?: boolean;
+  /** Themes have fewer titles than genres, so they accept less well-known ones. */
+  reach?: keyof typeof REACH;
   /** Looks at fewer pages. */
   brief?: boolean;
 }
 
-async function orNull<T>(promise: Promise<T>): Promise<T | null> {
+async function orNull<T>(promise: Promise<T>, patience = 8000): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), patience);
+  });
   try {
-    return await promise;
+    return await Promise.race([promise, limit]);
   } catch (error) {
     console.error("[recommend] TMDB lookup failed:", error instanceof Error ? error.message : error);
     return null;
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+function pairs<T>(items: readonly T[]): [T, T][] {
+  return items.flatMap((item, index) => items.slice(index + 1).map((other): [T, T] => [item, other]));
 }
 
 const isPresent = <T>(value: T | null): value is T => value !== null;
@@ -86,14 +102,15 @@ async function findSeeds(titles: readonly TitleRef[]): Promise<Seed[]> {
       const match = await findOnTmdb(title);
       if (!match) return null;
       const details = await orNull(getDetailsAndKeywords(match));
-      return { match, keywords: (details?.keywords ?? []).filter(({ name }) => !NOT_A_THEME.test(name)) };
+      const implied = findGenres((details?.keywords ?? []).map(({ name }) => name).join(" ; ")).filter((genre) => !hasGenre(match.type, genre));
+      return { match, genres: [...match.genres, ...implied], keywords: (details?.keywords ?? []).filter(({ name }) => !NOT_A_THEME.test(name)) };
     }),
   );
   return seeds.filter(isPresent);
 }
 
 /** How strongly each genre features in what the viewer likes. */
-function weighGenres(liked: readonly TmdbMatch[], passed: readonly TmdbMatch[], wanted: readonly Genre[]): Map<Genre, number> {
+function weighGenres(liked: readonly Pick<Seed, "genres">[], passed: readonly TmdbMatch[], wanted: readonly Genre[]): Map<Genre, number> {
   const taste = new Map<Genre, number>();
   const add = (genres: readonly Genre[], weight: number) => {
     for (const genre of genres) taste.set(genre, (taste.get(genre) ?? 0) + weight / genres.length);
@@ -122,8 +139,8 @@ function planLanes(
   taste: ReadonlyMap<Genre, number>,
   seeds: readonly Seed[],
   moods: readonly ReturnType<typeof getMood>[],
-  moodKeywords: ReadonlyMap<string, Keyword[]>,
-  vibe: Awaited<ReturnType<typeof readVibe>>,
+  moodThemes: ReadonlyMap<string, number[]>,
+  { themes }: Vibe,
   filters: Filters,
   round: number,
 ): Lane[] {
@@ -135,17 +152,23 @@ function planLanes(
   if (filters.genres.length > 0 && wanted.length === 0) return [];
 
   const lanes: Lane[] = [];
-  for (const keyword of vibe.keywords) {
-    lanes.push({ query: { type, keywords: [keyword.id] }, weight: 1.1, niche: true, vibe: keyword.name });
+  for (const { name, ids } of themes) lanes.push({ query: { type, keywords: ids }, weight: 1.1, reach: "niche", vibe: name });
+  for (const [one, other] of pairs(themes)) {
+    // Titles with both themes are the best answer, and too rare to come across by chance.
+    for (const first of one.ids.slice(0, 2)) {
+      for (const second of other.ids.slice(0, 2)) {
+        lanes.push({ query: { type, keywords: [first, second], everyKeyword: true }, weight: 2.2, reach: "rare", vibe: `${one.name} and ${other.name}` });
+      }
+    }
   }
   // Searched one by one, so a title that shares several themes outranks one that shares a single vague one.
   for (const { keywords } of sample(seeds, 2)) {
-    for (const { id } of sample(keywords, 4)) lanes.push({ query: { type, keywords: [id] }, weight: 0.3, niche: true, brief: true });
+    for (const { id } of sample(keywords, 4)) lanes.push({ query: { type, keywords: [id] }, weight: 0.3, reach: "niche", brief: true });
   }
   for (const mood of moods) {
     lanes.push({ query: { type, genres: mood.genres }, weight: 0.7, mood: mood.label });
-    const keywords = moodKeywords.get(mood.id) ?? [];
-    if (keywords.length > 0) lanes.push({ query: { type, keywords: keywords.map(({ id }) => id) }, weight: 0.9, niche: true, mood: mood.label });
+    const keywords = moodThemes.get(mood.id) ?? [];
+    if (keywords.length > 0) lanes.push({ query: { type, keywords }, weight: 0.9, reach: "niche", mood: mood.label });
   }
   if (wanted.length > 0) {
     const partner = top.find((genre) => !wanted.includes(genre));
@@ -157,7 +180,7 @@ function planLanes(
       const genres = pair.filter((genre) => genre !== undefined);
       if (genres.length === 2) lanes.push({ query: { type, genres, everyGenre: true }, weight: 0.4 });
     }
-    if (first && (!second || round > 1)) lanes.push({ query: { type, genres: top.slice(0, 2) }, weight: 0.3 });
+    if (first && (!second || round > 1)) lanes.push({ query: { type, genres: top.slice(0, 2) }, weight: 0.1 });
   }
   // With nothing to go on, or nothing left, any well-loved title is better than an empty page.
   if (lanes.length === 0 || round === ROUNDS.length) lanes.push({ query: { type, genres: wanted }, weight: 0.1 });
@@ -165,10 +188,10 @@ function planLanes(
 }
 
 /** Always the best page, plus a couple from further down that change from visit to visit. */
-async function searchLane({ query, niche, brief }: Lane, filters: Filters, shown: number, round: number): Promise<TmdbMatch[]> {
+async function searchLane({ query, reach = "broad", brief }: Lane, filters: Filters, shown: number, round: number): Promise<TmdbMatch[]> {
   const usual = query.type === "movie" ? 800 : 200;
-  const minVotes = Math.round((niche ? usual / 5 : usual) / round ** 2);
-  const search = (page: number) => orNull(discover({ ...query, minVotes }, filters, page));
+  const minVotes = Math.round((usual * REACH[reach]) / round ** 2);
+  const search = (page: number) => orNull(discover({ ...query, minVotes }, filters, page), PATIENCE_MS);
   const first = await search(1);
   if (!first) return [];
   const depth = Math.min(first.totalPages, 4 * round + Math.ceil(shown / 40), 500);
@@ -214,7 +237,10 @@ function explain(
 ): string {
   const kind = `${joinWords(genres).toLowerCase()} ${match.type === "movie" ? "film" : "series"}`.trim();
   const aKind = `${/^[aeiou]/.test(kind) ? "An" : "A"} ${kind}`;
-  if (vibe.size > 0) return `${aKind} that fits “${joinWords([...vibe])}”.`;
+  if (vibe.size > 0) {
+    const [combined] = [...vibe].filter((name) => name.includes(" and "));
+    return `${aKind} that fits “${combined ?? joinWords([...vibe])}”.`;
+  }
   if (because.size > 1) return `Viewers who liked ${joinWords([...because])} also rate this ${kind}.`;
 
   const ids = new Set(keywords.map(({ id }) => id));
@@ -222,7 +248,7 @@ function explain(
     .map((seed) => ({
       title: seed.match.title,
       themes: seed.keywords.filter(({ id, name }) => ids.has(id) && !NOT_FOR_CARDS.test(name)).map(({ name }) => name.replace(/,.*/, "")),
-      genres: seed.match.genres.filter((genre) => genres.includes(genre)),
+      genres: seed.genres.filter((genre) => genres.includes(genre)),
     }))
     // Name the pick that led here where there is one.
     .sort((a, b) => Number(because.has(b.title)) - Number(because.has(a.title)) || b.themes.length - a.themes.length || b.genres.length - a.genres.length)[0];
@@ -234,7 +260,7 @@ function explain(
   const suited = wantedMoods.map(getMood).find((entry) => entry.genres.some((genre) => genres.includes(genre)));
   const mood = [...moods][0] ?? suited?.label;
   if (mood) return `A well-rated ${kind} for a ${mood.toLowerCase()} mood.`;
-  if (closest && closest.genres.length > 0) return `A well-rated ${kind} in the same vein as ${closest.title}.`;
+  if (closest && closest.genres.length > 1) return `A well-rated ${kind} in the same vein as ${closest.title}.`;
   return `A well-rated ${kind} worth an evening.`;
 }
 
@@ -247,14 +273,14 @@ export async function recommendFromTmdb(
   // Recent saves count as extra picks, so the suggestions follow what the viewer responds to.
   const liked = [...sample(selection.titles, MAX_SEEDS), ...feedback.saved.slice(-RECENT_SAVES)].slice(0, MAX_SEEDS + 2);
   const moods = selection.moods.map(getMood);
-  const [seeds, passed, vibe, moodKeywords] = await Promise.all([
+  const [seeds, passed, vibe, moodThemes] = await Promise.all([
     findSeeds(liked),
     Promise.all(feedback.passed.slice(-RECENT_PASSES).map((title) => orNull(findOnTmdb(title)))),
     readVibe(selection.vibe),
-    Promise.all(moods.map(async (mood) => [mood.id, await readVibeKeywords(mood.keywords ?? [])] as const)),
+    Promise.all(moods.map(async (mood) => [mood.id, (await Promise.all((mood.keywords ?? []).map(findTheme))).flatMap(({ ids }) => ids)] as const)),
   ]);
 
-  const taste = weighGenres(seeds.map(({ match }) => match), passed.filter(isPresent), [...moods.flatMap((mood) => mood.genres), ...vibe.genres]);
+  const taste = weighGenres(seeds, passed.filter(isPresent), [...moods.flatMap((mood) => mood.genres), ...vibe.genres]);
   const avoid = new Set(moods.flatMap((mood) => mood.avoid ?? []));
   const languages = new Set(seeds.length > 0 ? seeds.map(({ match }) => match.language) : [REGION.locale.slice(0, 2)]);
   const formatShare = (type: MediaType) => seeds.filter(({ match }) => match.type === type).length / Math.max(1, seeds.length);
@@ -286,7 +312,7 @@ export async function recommendFromTmdb(
   async function followSeeds() {
     await Promise.all(
       seeds.map(async ({ match }) => {
-        const pages = await Promise.all([1, 2].map((page) => orNull(getRelated(match, page))));
+        const pages = await Promise.all([1, 2].map((page) => orNull(getRelated(match, page), PATIENCE_MS)));
         suggestList(pages.flatMap((page) => page ?? []), 1, match.title);
       }),
     );
@@ -295,7 +321,7 @@ export async function recommendFromTmdb(
     await Promise.all(
       stones.map(async ({ match, because }) => {
         const [origin] = because;
-        if (origin) suggestList((await orNull(getRelated(match, 1))) ?? [], 0.5, origin);
+        if (origin) suggestList((await orNull(getRelated(match, 1), PATIENCE_MS)) ?? [], 0.5, origin);
       }),
     );
   }
@@ -304,7 +330,7 @@ export async function recommendFromTmdb(
   const checked = new Set<string>();
   const types = (["movie", "tv"] as const).filter((type) => filters.format === "all" || filters.format === type);
   for (const round of ROUNDS) {
-    const lanes = types.flatMap((type) => planLanes(type, taste, seeds, moods, new Map(moodKeywords), vibe, filters, round));
+    const lanes = types.flatMap((type) => planLanes(type, taste, seeds, moods, new Map(moodThemes), vibe, filters, round));
     await Promise.all([
       round === 1 ? followSeeds() : null,
       ...lanes.map(async (lane) => {
@@ -317,7 +343,7 @@ export async function recommendFromTmdb(
     while (found.length < BATCH_SIZE && queue.length > 0) {
       // Only a full lookup shows where a title streams, so some won't fit and need replacing.
       const next = queue.splice(0, BATCH_SIZE - found.length);
-      const looked = await Promise.all(next.map((candidate) => orNull(getDetailsAndKeywords(candidate.match))));
+      const looked = await Promise.all(next.map((candidate) => orNull(getDetailsAndKeywords(candidate.match), PATIENCE_MS * 1.5)));
       next.forEach((candidate, index) => {
         checked.add(candidate.match.id);
         const { details, keywords } = looked[index] ?? { details: null, keywords: [] };

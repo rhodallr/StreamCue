@@ -2,10 +2,10 @@ import "server-only";
 
 import type { Genre } from "@/types";
 import { normalizeTitle } from "@/lib/titles";
-import { findKeyword, type Keyword } from "@/lib/tmdb";
+import { findKeywords } from "@/lib/tmdb";
 
 const MAX_LOOKUPS = 16;
-const MAX_KEYWORDS = 5;
+const MAX_THEMES = 5;
 
 const GENRE_WORDS: Record<Genre, string[]> = {
   Action: ["action"],
@@ -30,30 +30,37 @@ const FILLER = new Set(
     "good great best nice new old set story stories feel feels feeling mood vibe vibes style little big mind don t s").split(" "),
 );
 
+export interface Theme {
+  /** In the viewer's own words. */
+  name: string;
+  /** TMDB's keywords for it. */
+  ids: number[];
+}
+
 export interface Vibe {
   genres: Genre[];
-  keywords: Keyword[];
+  themes: Theme[];
 }
 
-async function lookUp(name: string): Promise<Keyword | null> {
-  return findKeyword(name).catch((error: unknown) => {
+export async function findTheme(name: string): Promise<Theme> {
+  const ids = await findKeywords(name).catch((error: unknown) => {
     console.error("[vibe] TMDB keyword failed:", error instanceof Error ? error.message : error);
-    return null;
+    return [];
   });
+  return { name, ids };
 }
 
-/** TMDB's keywords for a list of theme names, leaving out any it doesn't have. */
-export async function readVibeKeywords(names: readonly string[]): Promise<Keyword[]> {
-  return (await Promise.all(names.map(lookUp))).filter((keyword) => keyword !== null);
+/** Genres named in a piece of text. */
+export function findGenres(text: string): Genre[] {
+  const plain = ` ${normalizeTitle(text)} `;
+  return (Object.entries(GENRE_WORDS) as [Genre, string[]][])
+    .filter(([, names]) => names.some((name) => plain.includes(` ${name} `)))
+    .map(([genre]) => genre);
 }
 
 /** Turns free text such as "heist films in Paris" into genres and themes TMDB can search by. */
 export async function readVibe(text: string): Promise<Vibe> {
   const words = normalizeTitle(text).split(" ").filter(Boolean);
-  const plain = ` ${words.join(" ")} `;
-  const genres = (Object.entries(GENRE_WORDS) as [Genre, string[]][])
-    .filter(([, names]) => names.some((name) => plain.includes(` ${name} `)))
-    .map(([genre]) => genre);
 
   // Longer phrases first, so "road trip" isn't read as "road" and "trip".
   const phrases: { name: string; start: number; end: number }[] = [];
@@ -69,16 +76,15 @@ export async function readVibe(text: string): Promise<Vibe> {
   const tried = [...single.slice(0, MAX_LOOKUPS / 2), ...phrases.filter((phrase) => !single.includes(phrase))].slice(0, MAX_LOOKUPS);
   tried.sort((a, b) => b.end - b.start - (a.end - a.start));
 
-  const found = await Promise.all(tried.map(({ name }) => lookUp(name)));
+  const found = await Promise.all(tried.map(({ name }) => findTheme(name)));
   const taken = new Set<number>();
-  const keywords: Keyword[] = [];
-  tried.forEach(({ name, start, end }, index) => {
-    const keyword = found[index];
+  const themes: Theme[] = [];
+  tried.forEach(({ start, end }, index) => {
+    const theme = found[index];
     const positions = Array.from({ length: end - start }, (_, offset) => start + offset);
-    if (!keyword || keywords.length >= MAX_KEYWORDS || positions.some((position) => taken.has(position))) return;
+    if (!theme?.ids.length || themes.length >= MAX_THEMES || positions.some((position) => taken.has(position))) return;
     positions.forEach((position) => taken.add(position));
-    // The viewer's own wording reads better on a card than TMDB's.
-    keywords.push({ id: keyword.id, name });
+    themes.push(theme);
   });
-  return { genres, keywords };
+  return { genres: findGenres(text), themes };
 }
