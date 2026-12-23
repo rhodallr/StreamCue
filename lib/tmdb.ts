@@ -1,0 +1,216 @@
+import "server-only";
+
+import type { Genre, MediaType, Offer, OfferType, PlatformId, TitleDetails, TitleRef, TitleSummary } from "@/types";
+import { REGION } from "@/lib/region";
+import { isSameTitle } from "@/lib/titles";
+
+const API_URL = "https://api.themoviedb.org/3";
+const IMAGE_URL = "https://image.tmdb.org/t/p";
+const HOUR = 60 * 60;
+const DAY = 24 * HOUR;
+
+const GENRE_IDS: Record<MediaType, Partial<Record<Genre, number>>> = {
+  movie: {
+    Action: 28, Adventure: 12, Animation: 16, Comedy: 35, Crime: 80, Documentary: 99, Drama: 18,
+    Family: 10751, Fantasy: 14, Horror: 27, Mystery: 9648, Romance: 10749, "Sci-Fi": 878, Thriller: 53,
+  },
+  tv: {
+    Action: 10759, Adventure: 10759, Animation: 16, Comedy: 35, Crime: 80, Documentary: 99, Drama: 18,
+    Family: 10751, Fantasy: 10765, Mystery: 9648, "Sci-Fi": 10765,
+  },
+};
+
+interface TmdbListItem {
+  id: number;
+  media_type?: string;
+  title?: string;
+  name?: string;
+  original_title?: string;
+  original_name?: string;
+  release_date?: string;
+  first_air_date?: string;
+  poster_path?: string | null;
+}
+
+interface TmdbList {
+  results?: TmdbListItem[];
+}
+
+interface TmdbProvider {
+  provider_name: string;
+}
+
+type TmdbOfferKind = "flatrate" | "free" | "ads" | "rent" | "buy";
+
+interface TmdbDetails extends TmdbListItem {
+  overview?: string;
+  genres?: { id: number }[];
+  vote_average?: number;
+  vote_count?: number;
+  "watch/providers"?: {
+    results?: Record<string, { link?: string } & Partial<Record<TmdbOfferKind, TmdbProvider[]>>>;
+  };
+}
+
+export interface TmdbMatch extends TitleSummary {
+  tmdbId: number;
+}
+
+export function hasTmdbKey(): boolean {
+  return Boolean(process.env.TMDB_API_KEY?.trim());
+}
+
+async function tmdb<T>(path: string, params: Record<string, string>, revalidate: number): Promise<T> {
+  const key = process.env.TMDB_API_KEY?.trim();
+  if (!key) throw new Error("TMDB_API_KEY is not set");
+
+  const url = new URL(`${API_URL}${path}`);
+  url.search = new URLSearchParams({ language: REGION.locale, ...params }).toString();
+  const headers: Record<string, string> = { accept: "application/json" };
+  // Read access tokens are JWTs and go in a header; classic API keys go in the query string.
+  if (key.startsWith("eyJ")) headers.authorization = `Bearer ${key}`;
+  else url.searchParams.set("api_key", key);
+
+  const response = await fetch(url, {
+    headers,
+    next: { revalidate },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(`TMDB responded ${response.status} for ${path}`);
+  return (await response.json()) as T;
+}
+
+function toMatch(item: TmdbListItem, type: MediaType): TmdbMatch | null {
+  const title = item.title ?? item.name;
+  if (!title) return null;
+  const year = Number((item.release_date ?? item.first_air_date ?? "").slice(0, 4));
+  return {
+    id: `tmdb-${type}-${item.id}`,
+    tmdbId: item.id,
+    title,
+    year: year || null,
+    type,
+    posterUrl: item.poster_path ? `${IMAGE_URL}/w500${item.poster_path}` : null,
+  };
+}
+
+function toMatches(list: TmdbList, type: MediaType): TmdbMatch[] {
+  return (list.results ?? []).flatMap((item) => toMatch(item, type) ?? []);
+}
+
+export async function searchTmdb(query: string): Promise<TitleSummary[]> {
+  const list = await tmdb<TmdbList>("/search/multi", { query, include_adult: "false" }, HOUR);
+  return (list.results ?? [])
+    .flatMap((item) =>
+      item.media_type === "movie" || item.media_type === "tv" ? (toMatch(item, item.media_type) ?? []) : [],
+    )
+    .slice(0, 8)
+    .map(({ id, title, year, type, posterUrl }) => ({ id, title, year, type, posterUrl }));
+}
+
+/** Finds the TMDB entry for a title, or null rather than guessing at a near miss. */
+export async function findOnTmdb(ref: TitleRef): Promise<TmdbMatch | null> {
+  const list = await tmdb<TmdbList>(`/search/${ref.type}`, { query: ref.title, include_adult: "false" }, DAY);
+  for (const item of list.results ?? []) {
+    const match = toMatch(item, ref.type);
+    if (!match) continue;
+    const original = item.original_title ?? item.original_name ?? match.title;
+    if (isSameTitle(match, ref) || isSameTitle({ ...match, title: original }, ref)) return match;
+  }
+  return null;
+}
+
+const PLATFORM_PATTERNS: readonly [RegExp, PlatformId][] = [
+  [/^netflix/i, "netflix"],
+  [/^amazon (prime )?video|^prime video/i, "prime"],
+  [/^disney/i, "disney"],
+  [/^apple tv|^itunes/i, "apple"],
+  [/^hulu/i, "hulu"],
+  [/^(hbo )?max\b/i, "max"],
+  [/^paramount/i, "paramount"],
+  [/^peacock/i, "peacock"],
+  [/^now( tv)?\b/i, "now"],
+  [/^bbc iplayer/i, "iplayer"],
+  [/^channel 4/i, "channel4"],
+  [/^itvx/i, "itvx"],
+];
+
+const OFFER_KINDS: readonly [TmdbOfferKind, OfferType][] = [
+  ["flatrate", "subscription"],
+  ["free", "free"],
+  ["ads", "free"],
+  ["rent", "rent"],
+  ["buy", "buy"],
+];
+
+function toOffers(details: TmdbDetails): Offer[] {
+  const region = details["watch/providers"]?.results?.[REGION.code];
+  const offers: Offer[] = [];
+  for (const [kind, type] of OFFER_KINDS) {
+    for (const { provider_name: providerName } of region?.[kind] ?? []) {
+      // Add-on channels need a second subscription, so they'd be misleading as "included".
+      if (/\bchannel$/i.test(providerName)) continue;
+      const platform = PLATFORM_PATTERNS.find(([pattern]) => pattern.test(providerName))?.[1] ?? null;
+      const isDuplicate = offers.some(
+        (offer) => offer.type === type && (platform ? offer.platform === platform : offer.providerName === providerName),
+      );
+      if (isDuplicate) continue;
+      offers.push({
+        type,
+        platform,
+        providerName,
+        estimatedPrice: type === "rent" || type === "buy" ? REGION.typicalPrice[type] : null,
+      });
+    }
+  }
+  return offers;
+}
+
+function toGenres(details: TmdbDetails, type: MediaType): Genre[] {
+  const ids = new Set((details.genres ?? []).map((genre) => genre.id));
+  return (Object.entries(GENRE_IDS[type]) as [Genre, number][])
+    .filter(([, id]) => ids.has(id))
+    .map(([genre]) => genre);
+}
+
+export async function getTmdbDetails(match: Pick<TmdbMatch, "tmdbId" | "type">): Promise<TitleDetails | null> {
+  const details = await tmdb<TmdbDetails>(
+    `/${match.type}/${match.tmdbId}`,
+    { append_to_response: "watch/providers" },
+    6 * HOUR,
+  );
+  const summary = toMatch(details, match.type);
+  if (!summary) return null;
+  const { id, title, year, type, posterUrl } = summary;
+  return {
+    id, title, year, type, posterUrl,
+    overview: details.overview ?? "",
+    genres: toGenres(details, type),
+    rating: details.vote_count && details.vote_average ? Math.round(details.vote_average * 10) / 10 : null,
+    offers: toOffers(details),
+    watchUrl: details["watch/providers"]?.results?.[REGION.code]?.link ?? null,
+  };
+}
+
+export async function getRelated(match: TmdbMatch, page: number): Promise<TmdbMatch[]> {
+  const list = await tmdb<TmdbList>(`/${match.type}/${match.tmdbId}/recommendations`, { page: String(page) }, DAY);
+  return toMatches(list, match.type);
+}
+
+export async function discover(type: MediaType, genres: readonly Genre[], page: number): Promise<TmdbMatch[]> {
+  const ids = genres.flatMap((genre) => GENRE_IDS[type][genre] ?? []);
+  // Asking for a genre TMDB doesn't have for this format shouldn't return everything.
+  if (genres.length > 0 && ids.length === 0) return [];
+  const list = await tmdb<TmdbList>(
+    `/discover/${type}`,
+    {
+      sort_by: "vote_average.desc",
+      "vote_count.gte": "1500",
+      include_adult: "false",
+      page: String(page),
+      ...(ids.length > 0 && { with_genres: [...new Set(ids)].join("|") }),
+    },
+    DAY,
+  );
+  return toMatches(list, type);
+}

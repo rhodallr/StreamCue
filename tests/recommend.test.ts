@@ -1,0 +1,162 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TasteSelection } from "@/types";
+import { DEFAULT_FILTERS } from "@/lib/query";
+import { getRecommendations } from "@/lib/recommend";
+import { includesTitle } from "@/lib/titles";
+
+const selection: TasteSelection = {
+  titles: [{ title: "Inception", year: 2010, type: "movie" }],
+  moods: ["mind-bending"],
+  vibe: "",
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+const listItem = (id: number, title: string, year: number) => ({
+  id, title, release_date: `${year}-01-01`, poster_path: `/${id}.jpg`,
+});
+
+const providers = {
+  results: {
+    GB: {
+      link: "https://www.themoviedb.org/movie/1/watch?locale=GB",
+      flatrate: [
+        { provider_name: "Netflix" },
+        { provider_name: "Netflix Standard with Ads" },
+        { provider_name: "HBO Max Amazon Channel" },
+      ],
+      rent: [{ provider_name: "Apple TV Store" }, { provider_name: "Amazon Video" }, { provider_name: "Sky Store" }],
+    },
+    US: { flatrate: [{ provider_name: "Hulu" }] },
+  },
+};
+
+/** Answers the TMDB endpoints the app uses, and records the paths requested. */
+function tmdbResponse(url: URL): Response {
+  const path = url.pathname.replace("/3", "");
+  if (path === "/search/movie") {
+    const query = url.searchParams.get("query");
+    const known = [listItem(1, "Inception", 2010), listItem(2, "Memento", 2000), listItem(3, "Tenet", 2020)];
+    // TMDB returns near misses too; a wrong one must not be accepted.
+    return json({ results: [listItem(99, `${query} Explained`, 2010), ...known.filter((item) => item.title === query)] });
+  }
+  const details = /^\/(movie|tv)\/(\d+)$/.exec(path);
+  if (details) {
+    const id = Number(details[2]);
+    const title = { 2: "Memento", 3: "Tenet" }[id] ?? `Title ${id}`;
+    return json({
+      ...listItem(id, title, 2000), overview: "Plot.", genres: [{ id: 53 }], vote_average: 8.18, vote_count: 10,
+      "watch/providers": providers,
+    });
+  }
+  if (path.endsWith("/recommendations")) return json({ results: [listItem(1, "Inception", 2010), listItem(2, "Memento", 2000)] });
+  if (path === "/discover/movie") return json({ results: [listItem(3, "Tenet", 2020)] });
+  if (path === "/discover/tv") return json({ results: [] });
+  return json({}, 404);
+}
+
+function openAiResponse(titles: { title: string; year: number }[]): Response {
+  const recommendations = titles.map((title) => ({
+    ...title, type: "movie", genres: ["Thriller"], reason: "Because you like puzzles.",
+  }));
+  return json({
+    id: "resp_1", object: "response", status: "completed",
+    output: [{
+      id: "msg_1", type: "message", role: "assistant", status: "completed",
+      content: [{ type: "output_text", text: JSON.stringify({ recommendations }), annotations: [] }],
+    }],
+  });
+}
+
+function stubNetwork(openAi: (init?: RequestInit) => Response) {
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    return url.hostname === "api.openai.com" ? openAi(init) : tmdbResponse(url);
+  });
+}
+
+beforeEach(() => {
+  vi.stubEnv("OPENAI_API_KEY", "");
+  vi.stubEnv("OPENAI_MODEL", "");
+  vi.stubEnv("TMDB_API_KEY", "");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("without API keys", () => {
+  it("serves distinct batches from the samples until they run out", async () => {
+    const seen = [...selection.titles];
+    for (let batch = 0; batch < 10; batch++) {
+      const { recommendations, metadata } = await getRecommendations(selection, seen, DEFAULT_FILTERS);
+      expect(metadata).toBe("sample");
+      for (const item of recommendations) {
+        expect(includesTitle(seen, item)).toBe(false);
+        expect(item.reason).toMatch(/\.$/);
+        seen.push(item);
+      }
+      if (recommendations.length === 0) break;
+    }
+    expect(seen).toHaveLength(36);
+  });
+
+  it("puts titles that fit the filters first", async () => {
+    const { recommendations } = await getRecommendations(selection, [], { ...DEFAULT_FILTERS, genres: ["Documentary"] });
+    expect(recommendations.slice(0, 3).every((item) => item.genres.includes("Documentary"))).toBe(true);
+  });
+});
+
+describe("with both keys", () => {
+  beforeEach(() => {
+    vi.stubEnv("OPENAI_API_KEY", "sk-test");
+    vi.stubEnv("TMDB_API_KEY", "test-key");
+  });
+
+  it("enriches AI picks from TMDB, dropping repeats and titles it can't find", async () => {
+    let request: Record<string, unknown> = {};
+    stubNetwork((init) => {
+      request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return openAiResponse([
+        { title: "Memento", year: 2000 },
+        { title: "Inception", year: 2010 },
+        { title: "Made Up Film", year: 2015 },
+      ]);
+    });
+
+    const result = await getRecommendations(selection, [], DEFAULT_FILTERS);
+    expect(result).toMatchObject({ picks: "openai", metadata: "tmdb" });
+    expect(result.recommendations).toHaveLength(1);
+    expect(result.recommendations[0]).toMatchObject({
+      title: "Memento", rating: 8.2, genres: ["Thriller"], reason: "Because you like puzzles.",
+      posterUrl: "https://image.tmdb.org/t/p/w500/2.jpg",
+      watchUrl: "https://www.themoviedb.org/movie/1/watch?locale=GB",
+    });
+    expect(result.recommendations[0]?.offers.map(({ type, platform }) => [type, platform])).toEqual([
+      ["subscription", "netflix"],
+      ["rent", "apple"],
+      ["rent", "prime"],
+      ["rent", null],
+    ]);
+    expect(request).toMatchObject({ model: "gpt-6.1-terra", reasoning: { effort: "low" }, text: { format: { type: "json_schema", strict: true } } });
+  });
+
+  it("falls back to TMDB suggestions when OpenAI fails", async () => {
+    stubNetwork(() => json({ error: { message: "quota" } }, 429));
+    const result = await getRecommendations(selection, [], DEFAULT_FILTERS);
+    expect(result.picks).toBe("tmdb");
+    expect(result.recommendations.map((item) => item.title)).toEqual(["Memento", "Tenet"]);
+    expect(result.recommendations[0]?.reason).toBe("Viewers who liked Inception also rate this thriller film.");
+  });
+
+  it("falls back to the samples when everything fails", async () => {
+    vi.stubGlobal("fetch", async () => json({}, 500));
+    const result = await getRecommendations(selection, [], DEFAULT_FILTERS);
+    expect(result).toMatchObject({ picks: "sample", metadata: "sample" });
+    expect(result.recommendations).toHaveLength(12);
+  });
+});

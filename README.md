@@ -1,0 +1,95 @@
+# StreamCue
+
+Pick a few films and series you love, add a mood, and get recommendations across your streaming services.
+
+Built with Next.js (App Router), TypeScript, Tailwind CSS, OpenAI and TMDB. Both API keys are optional: without them the app runs on built-in sample data.
+
+## Run it locally
+
+You need Node.js 22 or newer.
+
+```bash
+npm install
+cp .env.example .env.local   # optional: add your keys
+npm run dev
+```
+
+Open http://localhost:3000.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start the development server |
+| `npm run build` / `npm start` | Build and serve the production version |
+| `npm run typecheck` | Check types |
+| `npm run lint` | Check code style |
+| `npm test` | Run the tests |
+
+## Environment variables
+
+| Name | Needed for | Where to get it |
+| --- | --- | --- |
+| `OPENAI_API_KEY` | AI picks and "why you'll like this" lines | [OpenAI dashboard](https://platform.openai.com/api-keys) |
+| `TMDB_API_KEY` | Posters, ratings, full search and streaming availability | [TMDB settings](https://www.themoviedb.org/settings/api) (API key or read access token) |
+| `NEXT_PUBLIC_REGION` | Availability and currency, `GB` by default | Two-letter country code, such as `US` |
+| `OPENAI_MODEL` | Optional model override, `gpt-6.1-terra` by default | [OpenAI models](https://developers.openai.com/api/docs/models) |
+
+What you get with each combination:
+
+| Keys set | Picks | Posters and availability |
+| --- | --- | --- |
+| Both | OpenAI | TMDB |
+| TMDB only | TMDB's related titles and top-rated lists | TMDB |
+| OpenAI only | OpenAI | Sample data where a title is known, otherwise blank |
+| Neither | Built-in samples | Sample data |
+
+If a service fails, the app drops to the next option instead of showing an error.
+
+## Push to GitHub
+
+1. Create an empty repository at https://github.com/new (no README or .gitignore).
+2. From this folder, run:
+
+```bash
+git init -b main
+git add .
+git commit -m "Initial commit"
+git remote add origin https://github.com/YOUR-USERNAME/streamcue.git
+git push -u origin main
+```
+
+`.env.local` is ignored by git, so your keys stay on your machine.
+
+## Deploy to Vercel
+
+1. Go to https://vercel.com/new and import the repository. Vercel detects Next.js, so leave the build settings alone.
+2. Open **Environment Variables** and add `OPENAI_API_KEY`, `TMDB_API_KEY` and `NEXT_PUBLIC_REGION`.
+3. Select **Deploy**.
+
+To change a variable later, edit it under the project's **Settings → Environment Variables**, then redeploy. `NEXT_PUBLIC_REGION` is built into the app, so it only changes on a new deployment.
+
+## Before you share it widely
+
+- **Protect your OpenAI bill.** `/api/recommend` is public and each uncached request costs money. Set a spending limit in OpenAI and add a rate-limit rule for that path in Vercel Firewall.
+- **Prices are estimates.** TMDB says where a title can be rented or bought, but not for how much. The app uses one typical rental and one typical purchase price per country, set in `lib/region.ts`.
+- **Hulu is a US service.** With `NEXT_PUBLIC_REGION=GB` its filter will usually match nothing.
+- **Keep the footer credits.** TMDB and JustWatch require them. TMDB's free API is for non-commercial use, so check its terms before you charge for the app or run ads.
+
+## Where things live
+
+```
+app/                  Pages, layout and API routes
+  api/recommend/      POST: returns a batch of recommendations
+  api/search/         GET: title search for the home page
+components/           Interface components
+lib/
+  recommend.ts        Chooses between OpenAI, TMDB and samples
+  recommend-local.ts  Ranking and search for the sample data
+  openai.ts, tmdb.ts  API clients (server only)
+  mock-data.ts        Sample titles
+  constants.ts        Platforms, genres, moods and limits
+  region.ts           Countries, currencies and typical prices
+  query.ts            Reads and writes picks and filters in the URL
+types/                Shared types
+tests/                Unit tests, with API responses stubbed
+tailwind.config.ts    Colours and font
+```

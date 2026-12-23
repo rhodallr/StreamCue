@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@config "../tailwind.config.ts";
+
+@layer base {
+  html {
+    color-scheme: dark;
+    scroll-padding-bottom: 7rem;
+  }
+
+  body {
+    @apply bg-canvas text-ink antialiased;
+  }
+
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-cue;
+  }
+
+  ::selection {
+    @apply bg-cue text-cue-ink;
+  }
+}
+
+/* Two overlaid range inputs share one track; only the thumbs take the pointer. */
+@utility range-thumb {
+  @apply pointer-events-none absolute inset-x-0 h-6 w-full appearance-none bg-transparent outline-none;
+
+  &:focus-visible::-webkit-slider-thumb {
+    @apply ring-2 ring-ink;
+  }
+
+  &:focus-visible::-moz-range-thumb {
+    @apply ring-2 ring-ink;
+  }
+
+  &::-webkit-slider-runnable-track {
+    @apply appearance-none bg-transparent;
+  }
+
+  &::-webkit-slider-thumb {
+    @apply pointer-events-auto size-5 cursor-grab appearance-none rounded-full border-2 border-canvas bg-cue;
+  }
+
+  &::-moz-range-track {
+    @apply bg-transparent;
+  }
+
+  &::-moz-range-thumb {
+    @apply pointer-events-auto size-4 cursor-grab rounded-full border-2 border-canvas bg-cue;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
