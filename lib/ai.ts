@@ -129,12 +129,22 @@ const readKey = (name: "OPENROUTER_API_KEY" | "OPENAI_API_KEY") => process.env[n
 let pausedUntil = 0;
 let lastProblem = "";
 
+const KNOWN_CAUSES: readonly [RegExp, string][] = [
+  [/data policy|privacy/i, "privacy"],
+  [/per-day/i, "daily-limit"],
+  [/per-min/i, "minute-limit"],
+  [/upstream|provider returned/i, "host-busy"],
+  [/parameter/i, "parameters"],
+  [/no endpoints|not found/i, "no-model"],
+];
+
 function describeProblem(error: unknown): string {
   if (error instanceof OpenAI.APIConnectionTimeoutError) return "timeout";
   if (!(error instanceof OpenAI.APIError)) return "bad-answer";
   if (error.status === undefined) return "unreachable";
-  const cause = /data policy|privacy/i.test(error.message) ? "-privacy" : /parameter/i.test(error.message) ? "-parameters" : /no endpoints|not found/i.test(error.message) ? "-no-model" : "";
-  return `error-${error.status}${cause}`;
+  const details = `${error.message} ${JSON.stringify(error.error ?? "")}`;
+  const cause = KNOWN_CAUSES.find(([pattern]) => pattern.test(details))?.[1];
+  return `error-${error.status}${cause ? `-${cause}` : ""}`;
 }
 
 /** Why the AI isn't being used, in a form that gives nothing away, or "ok". */
