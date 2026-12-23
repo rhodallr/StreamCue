@@ -1,7 +1,7 @@
 import "server-only";
 
 import OpenAI from "openai";
-import { zodResponseFormat, zodTextFormat } from "openai/helpers/zod";
+import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import type { Feedback, Filters, TasteSelection, TitleRef } from "@/types";
 import type { GroupPerson } from "@/types/group";
@@ -11,11 +11,11 @@ import { typeLabel } from "@/lib/titles";
 
 const OPENAI_MODEL = "gpt-6.1-terra";
 /**
- * In December 2026 this was the only free model with strict structured output whose host neither trains
- * on prompts nor keeps them. The free version of a model can have looser terms than the paid one, so check
- * the policy of the free version itself before switching. It's slow, so nobody should wait for it alone.
+ * Free models, tried in order because free hosts are often busy. In December 2026 none of these hosts
+ * trained on prompts. The first keeps nothing; Google keeps prompts for 55 days. The free version of a
+ * model can have looser terms than the paid one, so check the free version's own policy before switching.
  */
-const OPENROUTER_MODEL = "z-ai/glm-5.3:free";
+const OPENROUTER_MODELS = ["z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"];
 /** Leaves time for the TMDB lookups within a 60 second request. */
 const TIMEOUT_MS = 45_000;
 /** How long to leave the AI alone after it turns us away without saying when to come back. */
@@ -128,6 +128,7 @@ const readKey = (name: "OPENROUTER_API_KEY" | "OPENAI_API_KEY") => process.env[n
 
 let pausedUntil = 0;
 let lastProblem = "";
+let lastModel = "";
 
 const KNOWN_CAUSES: readonly [RegExp, string][] = [
   [/data policy|privacy/i, "privacy"],
@@ -151,7 +152,7 @@ function describeProblem(error: unknown): string {
 export function getAiStatus(): string {
   if (!readKey("OPENROUTER_API_KEY") && !readKey("OPENAI_API_KEY")) return "no-key";
   const provider = readKey("OPENROUTER_API_KEY") ? "openrouter" : "openai";
-  return lastProblem ? `${provider}: ${lastProblem}` : `${provider}: ok`;
+  return lastProblem ? `${provider}: ${lastProblem}` : `${provider}: ok ${lastModel}`.trim();
 }
 
 /** Whether an AI is set up and hasn't just reported that its limit is used up. */
@@ -168,25 +169,42 @@ function pauseIfLimited(error: unknown): void {
   pausedUntil = isTimestamp ? reset : Date.now() + DEFAULT_PAUSE_MS;
 }
 
+/** Not every free model can be held to a schema, so ask in words and check the answer. */
 async function askOpenRouter<T>(apiKey: string, instructions: string, input: string, schema: z.ZodType<T>, name: string): Promise<T> {
   const client = new OpenAI({ apiKey, baseURL: "https://openrouter.ai/api/v1", timeout: TIMEOUT_MS, maxRetries: 0 });
+  const chosen = process.env.OPENROUTER_MODEL?.trim();
+  const models = chosen ? [chosen] : OPENROUTER_MODELS;
   // OpenRouter's own settings, which the OpenAI types don't know about.
   const routing = {
+    models,
     provider: { data_collection: "deny", require_parameters: true },
     reasoning: { effort: "low" },
   };
-  const completion = await client.chat.completions.parse({
-    model: process.env.OPENROUTER_MODEL?.trim() || OPENROUTER_MODEL,
+  const completion = await client.chat.completions.create({
+    model: models[0] ?? "",
     messages: [
-      { role: "system", content: instructions },
+      {
+        role: "system",
+        content: `${instructions}\n\nAnswer with one JSON object and nothing else. It must match this JSON schema:\n${JSON.stringify(z.toJSONSchema(schema))}`,
+      },
       { role: "user", content: input },
     ],
-    response_format: zodResponseFormat(schema, name),
+    response_format: { type: "json_object" },
     ...routing,
   });
-  const parsed = completion.choices[0]?.message.parsed;
-  if (!parsed) throw new Error(`OpenRouter returned no ${name} (${completion.model})`);
-  return parsed as T;
+  const content = completion.choices?.[0]?.message.content ?? "";
+  const answer = schema.safeParse(parseJson(content.slice(content.indexOf("{"), content.lastIndexOf("}") + 1)));
+  if (!answer.success) throw new Error(`${completion.model} returned no usable ${name}`);
+  lastModel = completion.model;
+  return answer.data;
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 async function askOpenAi<T>(apiKey: string, instructions: string, input: string, schema: z.ZodType<T>, name: string): Promise<T> {

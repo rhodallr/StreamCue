@@ -34,7 +34,7 @@ Open http://localhost:3000.
 | `OMDB_API_KEY` | IMDb and Rotten Tomatoes scores | [OMDb](https://www.omdbapi.com/apikey.aspx) (free, 1,000 lookups a day) |
 | `KV_REST_API_URL` and `KV_REST_API_TOKEN` | Swiping with friends | [Upstash for Redis](https://vercel.com/marketplace/upstash/upstash-kv) on Vercel (free plan), which sets both for you |
 | `NEXT_PUBLIC_REGION` | Availability and currency, `GB` by default | Two-letter country code, such as `US` |
-| `OPENROUTER_MODEL` | Optional, a model to use instead of the free one in `lib/ai.ts` | [OpenRouter models](https://openrouter.ai/models) |
+| `OPENROUTER_MODEL` | Optional, one model to use instead of the free ones in `lib/ai.ts` | [OpenRouter models](https://openrouter.ai/models) |
 | `OPENAI_MODEL` | Optional model override, `gpt-6.1-terra` by default | [OpenAI models](https://developers.openai.com/api/docs/models) |
 
 What you get with each combination:

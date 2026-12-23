@@ -216,7 +216,7 @@ describe("with an OpenRouter key", () => {
     const result = await recommend(selection, [], NO_FEEDBACK, DEFAULT_FILTERS, people);
     expect(result.picks).toBe("ai");
     expect(result.recommendations.map(({ title }) => title)).toEqual(["Memento", "Tenet"]);
-    expect(requests[0]).toMatchObject({ provider: { data_collection: "deny", require_parameters: true }, response_format: { type: "json_schema" } });
+    expect(requests[0]).toMatchObject({ provider: { data_collection: "deny", require_parameters: true }, response_format: { type: "json_object" } });
     expect(JSON.stringify(requests[0])).not.toContain("Priyanka");
   });
 
