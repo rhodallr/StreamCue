@@ -4,6 +4,8 @@ import type { MediaType } from "@/types";
 import { readTomatometer, type Tomatometer } from "@/lib/tomatometer";
 
 const WEEK = 7 * 24 * 60 * 60;
+/** Wikimedia turns requests away when they come too fast, so wait and try again. */
+const RETRY_DELAYS_MS = [600, 1800];
 
 interface Entity {
   sitelinks?: { enwiki?: { title: string } };
@@ -12,11 +14,18 @@ interface Entity {
 
 async function query<T>(host: "en.wikipedia.org" | "www.wikidata.org", params: Record<string, string>): Promise<T> {
   const url = `https://${host}/w/api.php?${new URLSearchParams({ format: "json", formatversion: "2", ...params })}`;
-  const response = await fetch(url, {
-    headers: { "user-agent": "StreamCue/1.0 (film and TV ratings)" },
-    next: { revalidate: WEEK },
-    signal: AbortSignal.timeout(6000),
-  });
+  const request = () =>
+    fetch(url, {
+      headers: { "user-agent": "StreamCue/1.0 (film and TV ratings)" },
+      next: { revalidate: WEEK },
+      signal: AbortSignal.timeout(6000),
+    });
+  let response = await request();
+  for (const delay of RETRY_DELAYS_MS) {
+    if (response.status !== 429 && response.status < 500) break;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    response = await request();
+  }
   if (!response.ok) throw new Error(`${host} responded ${response.status}`);
   return (await response.json()) as T;
 }
