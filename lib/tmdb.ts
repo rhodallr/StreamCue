@@ -30,6 +30,7 @@ interface TmdbListItem {
   release_date?: string;
   first_air_date?: string;
   poster_path?: string | null;
+  vote_count?: number;
 }
 
 interface TmdbList {
@@ -46,7 +47,6 @@ interface TmdbDetails extends TmdbListItem {
   overview?: string;
   genres?: { id: number }[];
   vote_average?: number;
-  vote_count?: number;
   "watch/providers"?: {
     results?: Record<string, { link?: string } & Partial<Record<TmdbOfferKind, TmdbProvider[]>>>;
   };
@@ -54,6 +54,9 @@ interface TmdbDetails extends TmdbListItem {
 
 export interface TmdbMatch extends TitleSummary {
   tmdbId: number;
+  /** How many people have rated it, which is a fair measure of how well known it is. */
+  votes: number;
+  released: boolean;
 }
 
 export function hasTmdbKey(): boolean {
@@ -83,7 +86,8 @@ async function tmdb<T>(path: string, params: Record<string, string>, revalidate:
 function toMatch(item: TmdbListItem, type: MediaType): TmdbMatch | null {
   const title = item.title ?? item.name;
   if (!title) return null;
-  const year = Number((item.release_date ?? item.first_air_date ?? "").slice(0, 4));
+  const date = item.release_date ?? item.first_air_date ?? "";
+  const year = Number(date.slice(0, 4));
   return {
     id: `tmdb-${type}-${item.id}`,
     tmdbId: item.id,
@@ -91,6 +95,8 @@ function toMatch(item: TmdbListItem, type: MediaType): TmdbMatch | null {
     year: year || null,
     type,
     posterUrl: item.poster_path ? `${IMAGE_URL}/w500${item.poster_path}` : null,
+    votes: item.vote_count ?? 0,
+    released: date !== "" && date <= new Date().toISOString().slice(0, 10),
   };
 }
 
@@ -98,14 +104,11 @@ function toMatches(list: TmdbList, type: MediaType): TmdbMatch[] {
   return (list.results ?? []).flatMap((item) => toMatch(item, type) ?? []);
 }
 
-export async function searchTmdb(query: string): Promise<TitleSummary[]> {
+export async function searchTmdb(query: string): Promise<TmdbMatch[]> {
   const list = await tmdb<TmdbList>("/search/multi", { query, include_adult: "false" }, HOUR);
-  return (list.results ?? [])
-    .flatMap((item) =>
-      item.media_type === "movie" || item.media_type === "tv" ? (toMatch(item, item.media_type) ?? []) : [],
-    )
-    .slice(0, 8)
-    .map(({ id, title, year, type, posterUrl }) => ({ id, title, year, type, posterUrl }));
+  return (list.results ?? []).flatMap((item) =>
+    item.media_type === "movie" || item.media_type === "tv" ? (toMatch(item, item.media_type) ?? []) : [],
+  );
 }
 
 /** Finds the TMDB entry for a title, or null rather than guessing at a near miss. */

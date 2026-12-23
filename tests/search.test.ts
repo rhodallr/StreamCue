@@ -88,3 +88,28 @@ describe("searchTitles without a TMDB key", () => {
     expect((await searchTitles("harry po")).source).toBe("wikipedia");
   });
 });
+
+describe("searchTitles with a TMDB key", () => {
+  it("adds completions TMDB misses, ranks known titles first and hides unreleased ones", async () => {
+    vi.stubEnv("TMDB_API_KEY", "key");
+    const friends = { id: 1, name: "Friends", first_air_date: "1994-09-22", poster_path: "/f.jpg", vote_count: 8000 };
+    vi.stubGlobal("fetch", async (input: string | URL) => {
+      const url = new URL(input);
+      if (url.hostname === "en.wikipedia.org") {
+        return json({ query: { pages: [{ pageid: 9, title: "Friends", description: "American television sitcom", index: 1 }] } });
+      }
+      if (url.pathname.endsWith("/search/tv")) return json({ results: [friends] });
+      return json({
+        results: [
+          { id: 2, media_type: "tv", name: "Bed Friend", first_air_date: "2023-02-18", vote_count: 20 },
+          { id: 3, media_type: "movie", title: "Friend Forever", release_date: "2999-01-01", vote_count: 0 },
+          { id: 4, media_type: "person", name: "A Friend" },
+        ],
+      });
+    });
+    const { results, source } = await searchTitles("friend");
+    expect(source).toBe("tmdb");
+    expect(results.map(({ title }) => title)).toEqual(["Friends", "Bed Friend"]);
+    expect(results[0]?.posterUrl).toBe("https://image.tmdb.org/t/p/w500/f.jpg");
+  });
+});
