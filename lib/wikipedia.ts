@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { MediaType, TitleSummary } from "@/types";
-import { normalizeTitle } from "@/lib/titles";
+import { matchesTyping, normalizeTitle } from "@/lib/titles";
 
 /**
  * Title search that needs no API key, used when TMDB isn't configured or finds nothing.
@@ -76,11 +76,6 @@ function toSummary(page: WikiPage): TitleSummary | null {
   return { id: `wiki-${page.pageid}`, title: name, year: year ? Number(year) : null, type, posterUrl: null };
 }
 
-function matchesWords(title: string, words: readonly string[]): boolean {
-  const titleWords = normalizeTitle(title).split(" ");
-  return words.every((word) => titleWords.some((titleWord) => titleWord.startsWith(word)));
-}
-
 export async function searchWikipedia(query: string): Promise<TitleSummary[]> {
   const words = normalizeTitle(query).split(" ").filter(Boolean);
   if (words.length === 0) return [];
@@ -91,7 +86,7 @@ export async function searchWikipedia(query: string): Promise<TitleSummary[]> {
   const completions = byPrefix.status === "fulfilled" ? byPrefix.value.flatMap((page) => toSummary(page) ?? []) : [];
 
   // Articles can match through an old or alternative name, which looks random to the viewer.
-  const exact = [...wordMatches, ...completions].filter(({ title }) => matchesWords(title, words));
+  const exact = [...wordMatches, ...completions].filter(({ title }) => matchesTyping(title, query));
   // Completions forgive small typos, so use them as they are when nothing matches letter for letter.
   const results = new Map((exact.length > 0 ? exact : completions).map((title) => [title.id, title]));
 

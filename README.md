@@ -42,7 +42,7 @@ What you get with each combination:
 | OpenAI only | OpenAI | Sample data where a title is known, otherwise blank |
 | Neither | Built-in samples | Sample data |
 
-Title search combines TMDB with Wikipedia, which is better at completing unfinished names. Without a TMDB key it uses Wikipedia alone, so it still finds well-known titles, just without posters.
+Title search uses TMDB, with a list of its most popular titles to complete unfinished names, and Wikipedia to catch typos. Without a TMDB key it uses Wikipedia alone, so it still finds well-known titles, just without posters.
 
 If a service fails, the app drops to the next option instead of showing an error.
 

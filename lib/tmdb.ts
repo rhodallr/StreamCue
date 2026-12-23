@@ -8,6 +8,7 @@ const API_URL = "https://api.themoviedb.org/3";
 const IMAGE_URL = "https://image.tmdb.org/t/p";
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
+const WEEK = 7 * DAY;
 
 const GENRE_IDS: Record<MediaType, Partial<Record<Genre, number>>> = {
   movie: {
@@ -214,6 +215,16 @@ export async function discover(type: MediaType, genres: readonly Genre[], page: 
       ...(ids.length > 0 && { with_genres: [...new Set(ids)].join("|") }),
     },
     DAY,
+  );
+  return toMatches(list, type);
+}
+
+/** The most-rated titles, 20 to a page. */
+export async function getPopular(type: MediaType, page: number): Promise<TmdbMatch[]> {
+  const list = await tmdb<TmdbList>(
+    `/discover/${type}`,
+    { sort_by: "vote_count.desc", include_adult: "false", page: String(page) },
+    WEEK,
   );
   return toMatches(list, type);
 }
