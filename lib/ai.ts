@@ -16,8 +16,10 @@ const OPENAI_MODEL = "gpt-6.1-terra";
  * model can have looser terms than the paid one, so check the free version's own policy before switching.
  */
 const OPENROUTER_MODELS = ["z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "recursive/flint-v1.1:free"];
-/** Leaves time for the TMDB lookups within a 60 second request. */
-const TIMEOUT_MS = 45_000;
+/** For picks added in the background, where a slow answer is still worth having. */
+const BACKGROUND_TIMEOUT_MS = 100_000;
+/** For groups, who watch a spinner until this is done. */
+const WAITING_TIMEOUT_MS = 30_000;
 /** How long to leave the AI alone after it turns us away without saying when to come back. */
 const DEFAULT_PAUSE_MS = 60_000;
 /** Half a batch, because every extra title is a longer wait. TMDB fills the rest. */
@@ -177,8 +179,8 @@ function pauseIfLimited(error: unknown): void {
 }
 
 /** Not every free model can be held to a schema, so ask in words and check the answer. */
-async function askOpenRouter<T>(apiKey: string, instructions: string, input: string, schema: z.ZodType<T>, name: string): Promise<T> {
-  const client = new OpenAI({ apiKey, baseURL: "https://openrouter.ai/api/v1", timeout: TIMEOUT_MS, maxRetries: 0 });
+async function askOpenRouter<T>(apiKey: string, instructions: string, input: string, schema: z.ZodType<T>, name: string, timeout: number): Promise<T> {
+  const client = new OpenAI({ apiKey, baseURL: "https://openrouter.ai/api/v1", timeout, maxRetries: 0 });
   const chosen = process.env.OPENROUTER_MODEL?.trim();
   const models = chosen ? [chosen] : OPENROUTER_MODELS;
   // OpenRouter's own settings, which the OpenAI types don't know about.
@@ -214,9 +216,9 @@ function parseJson(text: string): unknown {
   }
 }
 
-async function askOpenAi<T>(apiKey: string, instructions: string, input: string, schema: z.ZodType<T>, name: string): Promise<T> {
+async function askOpenAi<T>(apiKey: string, instructions: string, input: string, schema: z.ZodType<T>, name: string, timeout: number): Promise<T> {
   const model = process.env.OPENAI_MODEL?.trim() || OPENAI_MODEL;
-  const client = new OpenAI({ apiKey, timeout: TIMEOUT_MS, maxRetries: 0 });
+  const client = new OpenAI({ apiKey, timeout, maxRetries: 0 });
   const response = await client.responses.parse({
     model,
     instructions,
@@ -231,14 +233,14 @@ async function askOpenAi<T>(apiKey: string, instructions: string, input: string,
 }
 
 /** OpenRouter comes first. A failure there never spends OpenAI credit instead. */
-async function ask<T>(instructions: string, input: string, schema: z.ZodType<T>, name: string): Promise<T> {
+async function ask<T>(instructions: string, input: string, schema: z.ZodType<T>, name: string, timeout: number): Promise<T> {
   const openRouterKey = readKey("OPENROUTER_API_KEY");
   const openAiKey = readKey("OPENAI_API_KEY");
   if (!openRouterKey && !openAiKey) throw new Error("No AI key is set");
   try {
     const answer = openRouterKey
-      ? await askOpenRouter(openRouterKey, instructions, input, schema, name)
-      : await askOpenAi(openAiKey ?? "", instructions, input, schema, name);
+      ? await askOpenRouter(openRouterKey, instructions, input, schema, name, timeout)
+      : await askOpenAi(openAiKey ?? "", instructions, input, schema, name, timeout);
     lastProblem = "";
     return answer;
   } catch (error) {
@@ -256,7 +258,8 @@ export async function pickWithAi(
   people: readonly GroupPerson[] = [],
 ): Promise<AiPick[]> {
   const input = buildInput(selection, exclude, feedback, filters, people);
-  return (await ask(INSTRUCTIONS, input, PicksSchema, "recommendations")).recommendations;
+  const timeout = people.length > 0 ? WAITING_TIMEOUT_MS : BACKGROUND_TIMEOUT_MS;
+  return (await ask(INSTRUCTIONS, input, PicksSchema, "recommendations", timeout)).recommendations;
 }
 
 export interface BridgePerson extends GroupPerson {
@@ -280,5 +283,5 @@ export async function askForBridge(
     })),
     exclude: exclude.map(describe),
   });
-  return (await ask(BRIDGE_INSTRUCTIONS, input, BridgeSchema, "bridge")).candidates;
+  return (await ask(BRIDGE_INSTRUCTIONS, input, BridgeSchema, "bridge", WAITING_TIMEOUT_MS)).candidates;
 }

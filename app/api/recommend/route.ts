@@ -7,8 +7,8 @@ import { getAiStatus } from "@/lib/ai";
 import { recommendWithAi, recommendWithoutAi } from "@/lib/recommend";
 import { filtersSchema, tasteShape, titleSchema } from "@/lib/schemas";
 
-// Allows for one slow AI response plus the TMDB lookups.
-export const maxDuration = 60;
+// Allows for one slow AI response, loaded in the background, plus the TMDB lookups.
+export const maxDuration = 120;
 
 const requestSchema = z.object({
   ...tasteShape,
