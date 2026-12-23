@@ -187,7 +187,8 @@ async function askOpenRouter<T>(apiKey: string, instructions: string, input: str
   const routing = {
     models,
     provider: { data_collection: "deny", require_parameters: true },
-    reasoning: { effort: "low" },
+    // Thinking first can take free models minutes.
+    reasoning: { enabled: false },
   };
   const completion = await client.chat.completions.create({
     model: models[0] ?? "",
@@ -199,6 +200,7 @@ async function askOpenRouter<T>(apiKey: string, instructions: string, input: str
       { role: "user", content: input },
     ],
     response_format: { type: "json_object" },
+    max_tokens: 2500,
     ...routing,
   });
   const content = completion.choices?.[0]?.message.content ?? "";
