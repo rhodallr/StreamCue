@@ -166,7 +166,7 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
                 No
               </Stamp>
 
-              <div className="relative h-[clamp(11rem,32dvh,24rem)] shrink-0 [&_img]:pointer-events-none">
+              <div className="relative h-[clamp(11rem,32dvh,24rem)] shrink-0 [&_img]:pointer-events-none [&_img]:object-top">
                 <Poster title={item.title} url={item.posterUrl} sizes="(min-width: 640px) 384px, 100vw" />
                 <button
                   type="button"
