@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, LayoutGrid, LoaderCircle, RefreshCw, SlidersHorizontal, SquareStack } from "lucide-react";
+import { ArrowLeft, LayoutGrid, LoaderCircle, RefreshCw, SlidersHorizontal, SquareStack, Users } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -137,7 +137,7 @@ function ViewSwitch({ view, onChange }: { view: View; onChange: (view: View) => 
   );
 }
 
-export function ResultsView() {
+export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean }) {
   const searchParams = useSearchParams();
   const library = useLibrary();
   const [selection] = useState(() => parseSelection(searchParams));
@@ -373,10 +373,21 @@ export function ResultsView() {
 
   return (
     <div className={view === "swipe" ? "pt-3 lg:pt-10" : "pt-5 sm:pt-10"}>
-      <Link href={`/?${selectionKey}`} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
-        <ArrowLeft className="size-4" aria-hidden="true" />
-        Edit picks
-      </Link>
+      <div className="flex items-center justify-between gap-4 text-sm">
+        <Link href={`/?${selectionKey}`} className="inline-flex items-center gap-1.5 text-muted hover:text-ink">
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          Edit picks
+        </Link>
+        {canSwipeTogether && (
+          <Link
+            href={`/together?${resultsQuery(selection, filters)}`}
+            className="inline-flex items-center gap-1.5 font-medium text-cue hover:underline"
+          >
+            <Users className="size-4" aria-hidden="true" />
+            Swipe with friends
+          </Link>
+        )}
+      </div>
       <div className="mt-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-3 sm:mt-3">
         <div className={`min-w-0 ${view === "swipe" ? "max-lg:sr-only" : ""}`}>
           <h1 className="text-2xl font-bold tracking-tight sm:text-4xl">Watch next</h1>

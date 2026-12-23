@@ -54,11 +54,73 @@
   }
 }
 
+/* A match opens out of the cue mark, the dot in the corner that tells a projectionist to change reels. */
+@keyframes cue-open {
+  from {
+    clip-path: circle(0.6rem at calc(100% - 2.5rem) 2.5rem);
+  }
+  to {
+    clip-path: circle(150% at calc(100% - 2.5rem) 2.5rem);
+  }
+}
+
+@keyframes match-poster {
+  from {
+    opacity: 0;
+    transform: translateY(3rem) scale(0.7) rotate(8deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-0.5rem) scale(1.04) rotate(-3.5deg);
+  }
+  to {
+    transform: rotate(-2deg);
+  }
+}
+
+@keyframes match-rise {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+}
+
+@keyframes match-dot {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  70% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(1);
+  }
+}
+
+@utility animate-cue-open {
+  animation: cue-open 550ms cubic-bezier(0.7, 0, 0.25, 1) both;
+}
+
+@utility animate-match-poster {
+  animation: match-poster 600ms 350ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+@utility animate-match-rise {
+  animation: match-rise 400ms 600ms ease-out both;
+}
+
+@utility animate-match-dot {
+  animation: match-dot 1100ms 500ms cubic-bezier(0.1, 0.7, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }

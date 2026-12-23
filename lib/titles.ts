@@ -47,3 +47,10 @@ export function describeLength({ type, runtime, seasons, episodes }: Pick<TitleD
 export function typeLabel(type: MediaType): string {
   return type === "movie" ? "Movie" : "TV Series";
 }
+
+const nameList = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
+/** "Rhoda, Sam and Jo" */
+export function listNames(names: readonly string[]): string {
+  return nameList.format(names);
+}

@@ -31,6 +31,7 @@ Open http://localhost:3000.
 | `OPENAI_API_KEY` | AI picks and "why you'll like this" lines | [OpenAI dashboard](https://platform.openai.com/api-keys) |
 | `TMDB_API_KEY` | Posters, ratings and streaming availability | [TMDB settings](https://www.themoviedb.org/settings/api) (API key or read access token) |
 | `OMDB_API_KEY` | IMDb and Rotten Tomatoes scores | [OMDb](https://www.omdbapi.com/apikey.aspx) (free, 1,000 lookups a day) |
+| `KV_REST_API_URL` and `KV_REST_API_TOKEN` | Swiping with friends | [Upstash for Redis](https://vercel.com/marketplace/upstash/upstash-kv) on Vercel (free plan), which sets both for you |
 | `NEXT_PUBLIC_REGION` | Availability and currency, `GB` by default | Two-letter country code, such as `US` |
 | `OPENAI_MODEL` | Optional model override, `gpt-6.1-terra` by default | [OpenAI models](https://developers.openai.com/api/docs/models) |
 
@@ -46,6 +47,8 @@ What you get with each combination:
 `OMDB_API_KEY` works alongside any of these. Without it, cards show the TMDB score and link to IMDb and Rotten Tomatoes. OMDb has few Rotten Tomatoes scores for TV series, so missing ones are read from the title's Wikipedia article. A label such as "season average" says what the score covers.
 
 Title search uses TMDB, with a list of its most popular titles to complete unfinished names, and Wikipedia to catch typos. Without a TMDB key it uses Wikipedia alone, so it still finds well-known titles, just without posters.
+
+Swiping with friends needs a small Redis database so that phones can share one group. Running locally with `npm run dev`, groups are kept in memory instead. On a deployed site without the database, the feature stays hidden.
 
 If a service fails, the app drops to the next option instead of showing an error.
 
@@ -78,6 +81,7 @@ To change a variable later, edit it under the project's **Settings → Environme
 - **Prices are estimates.** TMDB says where a title can be rented or bought, but not for how much. The app uses one typical rental and one typical purchase price per country, set in `lib/region.ts`.
 - **Ratings are for non-commercial use.** OMDb licenses its data under CC BY-NC 4.0, so you would need another source for ads or paid plans.
 - **Lists live in the browser.** Saved and seen titles are kept in `localStorage`, so they do not follow someone to another device.
+- **Groups delete themselves.** A group's names, picks and answers are stored in Redis and expire 24 hours after the last change. Members only ever see each other's matches, not individual answers. Anyone with a group's link can join it until the host starts.
 - **Hulu is a US service.** With `NEXT_PUBLIC_REGION=GB` its filter will usually match nothing.
 - **Keep the footer credits.** TMDB and JustWatch require them. TMDB's free API is for non-commercial use, so check its terms before you charge for the app or run ads.
 
@@ -86,10 +90,18 @@ To change a variable later, edit it under the project's **Settings → Environme
 ```
 app/                  Pages, layout and API routes
   api/ratings/        GET: IMDb and Rotten Tomatoes scores for one title
+  api/groups/         Swiping with friends: create, join, vote and fetch the deck
   api/recommend/      POST: returns a batch of recommendations
   api/search/         GET: title search for the home page
+  together/           Swiping with friends: new group, and one page per group
 components/           Interface components
+  group/              Invitation, match celebration and results for groups
 lib/
+  group/service.ts    Rules for a group: joining, rounds, votes and matches
+  group/store.ts      Redis storage, or memory in development
+  group/bridge.ts     The one pick for a group that matched on nothing
+  group/client.ts     Keeps the page in step with the server
+  group/image.ts      Draws the picture of the matches
   recommend.ts        Chooses between OpenAI, TMDB and samples
   recommend-local.ts  Ranking and search for the sample data
   search.ts           Title search across TMDB, Wikipedia and samples

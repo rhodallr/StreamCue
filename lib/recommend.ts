@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Feedback, Filters, Genre, MediaType, Recommendation, RecommendResponse, TasteSelection, TitleRef } from "@/types";
+import type { GroupPerson } from "@/types/group";
 import { BATCH_SIZE, getMood } from "@/lib/constants";
 import { hasOpenAiKey, pickWithOpenAi, type AiPick } from "@/lib/openai";
 import { findSample, recommendFromSamples, toDetails } from "@/lib/recommend-local";
@@ -60,14 +61,20 @@ function enrichFromSamples(pick: AiPick): Recommendation {
   };
 }
 
+/** Fills in a title chosen by OpenAI, or null when TMDB doesn't know it. */
+export async function enrich(pick: AiPick): Promise<Recommendation | null> {
+  return hasTmdbKey() ? orNull(enrichFromTmdb(pick)) : enrichFromSamples(pick);
+}
+
 async function recommendWithAi(
   selection: TasteSelection,
   exclude: readonly TitleRef[],
   feedback: Feedback,
   filters: Filters,
+  people: readonly GroupPerson[],
 ): Promise<RecommendResponse> {
   const seen = [...selection.titles, ...exclude];
-  const picks = withoutRepeats(await pickWithOpenAi(selection, exclude, feedback, filters), seen);
+  const picks = withoutRepeats(await pickWithOpenAi(selection, exclude, feedback, filters, people), seen);
 
   if (hasTmdbKey()) {
     const enriched = await Promise.all(picks.map((pick) => orNull(enrichFromTmdb(pick))));
@@ -158,20 +165,12 @@ async function recommendWithTmdb(
   return { recommendations, picks: "tmdb", metadata: "tmdb" };
 }
 
-/** Tries the best available source first and falls back, so the page always has something to show. */
-export async function getRecommendations(
+export async function recommendWithoutAi(
   selection: TasteSelection,
   exclude: readonly TitleRef[],
   feedback: Feedback,
   filters: Filters,
 ): Promise<RecommendResponse> {
-  if (hasOpenAiKey()) {
-    try {
-      return await recommendWithAi(selection, exclude, feedback, filters);
-    } catch (error) {
-      logFailure("OpenAI", error);
-    }
-  }
   if (hasTmdbKey()) {
     try {
       return await recommendWithTmdb(selection, exclude, feedback, filters);
@@ -180,4 +179,25 @@ export async function getRecommendations(
     }
   }
   return { recommendations: recommendFromSamples(selection, exclude, filters), picks: "sample", metadata: "sample" };
+}
+
+/**
+ * Tries the best available source first and falls back, so the page always has something to show.
+ * `people` is only given when a group is choosing together.
+ */
+export async function getRecommendations(
+  selection: TasteSelection,
+  exclude: readonly TitleRef[],
+  feedback: Feedback,
+  filters: Filters,
+  people: readonly GroupPerson[] = [],
+): Promise<RecommendResponse> {
+  if (hasOpenAiKey()) {
+    try {
+      return await recommendWithAi(selection, exclude, feedback, filters, people);
+    } catch (error) {
+      logFailure("OpenAI", error);
+    }
+  }
+  return recommendWithoutAi(selection, exclude, feedback, filters);
 }

@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { TastePicker } from "@/components/TastePicker";
+import { groupsEnabled } from "@/lib/group/store";
 import { getStarterTitles } from "@/lib/starters";
 
 export default async function HomePage() {
@@ -17,7 +18,7 @@ export default async function HomePage() {
           Pick a few things you’ve loved, add a mood, and get films and series that fit, with where to stream them.
         </p>
       </header>
-      <TastePicker starters={starters} />
+      <TastePicker starters={starters} canSwipeTogether={groupsEnabled()} />
     </>
   );
 }

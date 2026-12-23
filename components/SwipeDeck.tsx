@@ -23,6 +23,8 @@ interface SwipeDeckProps {
   availability: AvailabilityFilter;
   onDecide: (item: Recommendation, decision: Decision) => void;
   onUndo: (() => void) | null;
+  /** Swiping with friends: a yes counts towards a match instead of going on your list. */
+  isGroup?: boolean;
 }
 
 interface Drag {
@@ -60,7 +62,7 @@ function Stamp({ side, strength, children }: { side: "left" | "right"; strength:
   );
 }
 
-export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckProps) {
+export function SwipeDeck({ items, availability, onDecide, onUndo, isGroup = false }: SwipeDeckProps) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [exit, setExit] = useState<Exit | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -77,7 +79,7 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
     timer.current = setTimeout(() => {
       setExit(null);
       onDecide(top, decision);
-      const outcome = { saved: "added to your list", passed: "skipped", watched: "marked as seen" }[decision];
+      const outcome = { saved: isGroup ? "liked" : "added to your list", passed: "skipped", watched: "marked as seen" }[decision];
       setAnnouncement(`${top.title} ${outcome}. ${items[1] ? `Next: ${items[1].title}.` : ""}`);
     }, EXIT_MS);
   }
@@ -190,14 +192,16 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
 
               <div className="relative min-h-24 flex-1 lg:h-[clamp(11rem,32dvh,24rem)] lg:flex-none [&_img]:pointer-events-none [&_img]:object-top">
                 <Poster title={item.title} url={item.posterUrl} sizes="(min-width: 640px) 384px, 100vw" />
-                <button
-                  type="button"
-                  onClick={() => decide("watched")}
-                  className="absolute right-3 bottom-3 inline-flex min-h-11 items-center gap-2 rounded-full border border-line bg-canvas/85 px-4 text-sm font-semibold transition-colors hover:bg-canvas"
-                >
-                  <Eye className="size-4" aria-hidden="true" />
-                  I’ve seen this
-                </button>
+                {!isGroup && (
+                  <button
+                    type="button"
+                    onClick={() => decide("watched")}
+                    className="absolute right-3 bottom-3 inline-flex min-h-11 items-center gap-2 rounded-full border border-line bg-canvas/85 px-4 text-sm font-semibold transition-colors hover:bg-canvas"
+                  >
+                    <Eye className="size-4" aria-hidden="true" />
+                    I’ve seen this
+                  </button>
+                )}
               </div>
 
               <div className="flex flex-col gap-2.5 p-4 lg:flex-1 lg:gap-3">
