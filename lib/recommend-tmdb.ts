@@ -26,11 +26,14 @@ const MAX_STEPPING_STONES = 6;
 const MAX_LOOKUPS = 80;
 /** Each round widens the search, for when strict filters leave too little. */
 const ROUNDS = [1, 2, 3] as const;
-const CHANCE = 0.35;
+const CHANCE = 0.45;
 
 /** Keywords about how a title was made or how it feels, which don't say what it's about. */
 const NOT_A_THEME =
   /\b(?:based on|sequel|prequel|remake|reboot|stinger|director|anime|manga|miniseries|cartoon|franchise|spin-?off|3d|imax|live action|cinematic|cult|neo-noir|film)\b|^(?:admiring|amused|angry|anxious|assertive|audacious|awestruck|bold|clinical|comforting|complex|complicated|critical|cautionary|defiant|dramatic|earnest|excited|exuberant|familiar|foreboding|hilarious|hopeful|intense|intimate|joyful|joyous|playful|powerful|provocative|serious|sentimental|suspenseful|sympathetic|tense|thoughtful|urgent|whimsical|witty)$/i;
+
+/** Useful for finding titles, but awkward to read on a card. */
+const NOT_FOR_CARDS = /\b(?:period|lgbt\w*|gay|lesbian|romantic|allegory|tragedy|surreal\w*|sex\w*|nudity|love|usa|america|century|\d+s?)\b/i;
 
 interface Seed {
   match: TmdbMatch;
@@ -52,7 +55,10 @@ type Origin = Partial<{ because: string; mood: string; vibe: string }>;
 interface Lane extends Origin {
   query: Omit<DiscoverQuery, "minVotes">;
   weight: number;
+  /** For themes, which few titles have. */
   niche?: boolean;
+  /** Looks at fewer pages. */
+  brief?: boolean;
 }
 
 async function orNull<T>(promise: Promise<T>): Promise<T | null> {
@@ -132,8 +138,9 @@ function planLanes(
   for (const keyword of vibe.keywords) {
     lanes.push({ query: { type, keywords: [keyword.id] }, weight: 1.1, niche: true, vibe: keyword.name });
   }
-  for (const { keywords } of sample(seeds, 3)) {
-    if (keywords.length > 0) lanes.push({ query: { type, keywords: keywords.slice(0, 12).map(({ id }) => id) }, weight: 0.45, niche: true });
+  // Searched one by one, so a title that shares several themes outranks one that shares a single vague one.
+  for (const { keywords } of sample(seeds, 2)) {
+    for (const { id } of sample(keywords, 4)) lanes.push({ query: { type, keywords: [id] }, weight: 0.3, niche: true, brief: true });
   }
   for (const mood of moods) {
     lanes.push({ query: { type, genres: mood.genres }, weight: 0.7, mood: mood.label });
@@ -158,14 +165,14 @@ function planLanes(
 }
 
 /** Always the best page, plus a couple from further down that change from visit to visit. */
-async function searchLane({ query, niche }: Lane, filters: Filters, shown: number, round: number): Promise<TmdbMatch[]> {
+async function searchLane({ query, niche, brief }: Lane, filters: Filters, shown: number, round: number): Promise<TmdbMatch[]> {
   const usual = query.type === "movie" ? 800 : 200;
   const minVotes = Math.round((niche ? usual / 5 : usual) / round ** 2);
   const search = (page: number) => orNull(discover({ ...query, minVotes }, filters, page));
   const first = await search(1);
   if (!first) return [];
   const depth = Math.min(first.totalPages, 4 * round + Math.ceil(shown / 40), 500);
-  const deeper = sample(Array.from({ length: Math.max(0, depth - 1) }, (_, index) => index + 2), 2 * round);
+  const deeper = sample(Array.from({ length: Math.max(0, depth - 1) }, (_, index) => index + 2), brief ? 1 : 2 * round);
   const pages = await Promise.all(deeper.map(search));
   return [first, ...pages].flatMap((page) => page?.matches ?? []);
 }
@@ -198,25 +205,34 @@ function arrange(scored: readonly { candidate: Candidate; score: number }[], cou
 
 const joinWords = (words: readonly string[]) => words.slice(0, 2).join(" and ");
 
-function explain(candidate: Candidate, genres: readonly Genre[], keywords: readonly Keyword[], seeds: readonly Seed[]): string {
-  const { match, because, moods, vibe } = candidate;
+function explain(
+  { match, because, moods, vibe }: Candidate,
+  genres: readonly Genre[],
+  keywords: readonly Keyword[],
+  seeds: readonly Seed[],
+  wantedMoods: TasteSelection["moods"],
+): string {
   const kind = `${joinWords(genres).toLowerCase()} ${match.type === "movie" ? "film" : "series"}`.trim();
-  if (vibe.size > 0) return `A ${kind} that fits “${joinWords([...vibe])}”.`;
+  const aKind = `${/^[aeiou]/.test(kind) ? "An" : "A"} ${kind}`;
+  if (vibe.size > 0) return `${aKind} that fits “${joinWords([...vibe])}”.`;
   if (because.size > 1) return `Viewers who liked ${joinWords([...because])} also rate this ${kind}.`;
 
   const ids = new Set(keywords.map(({ id }) => id));
   const closest = seeds
     .map((seed) => ({
       title: seed.match.title,
-      themes: seed.keywords.filter(({ id }) => ids.has(id)).map(({ name }) => name.replace(/,.*/, "")),
+      themes: seed.keywords.filter(({ id, name }) => ids.has(id) && !NOT_FOR_CARDS.test(name)).map(({ name }) => name.replace(/,.*/, "")),
       genres: seed.match.genres.filter((genre) => genres.includes(genre)),
     }))
     // Name the pick that led here where there is one.
     .sort((a, b) => Number(because.has(b.title)) - Number(because.has(a.title)) || b.themes.length - a.themes.length || b.genres.length - a.genres.length)[0];
-  if (closest && closest.themes.length > 0) return `Like ${closest.title}, this ${kind} explores ${joinWords(closest.themes)}.`;
+  if (closest && closest.themes.length > 0) {
+    return `This ${kind} shares ${joinWords(closest.themes)} ${closest.themes.length > 1 ? "themes" : "as a theme"} with ${closest.title}.`;
+  }
   const [liked] = because;
   if (liked) return `Viewers who liked ${liked} also rate this ${kind}.`;
-  const [mood] = moods;
+  const suited = wantedMoods.map(getMood).find((entry) => entry.genres.some((genre) => genres.includes(genre)));
+  const mood = [...moods][0] ?? suited?.label;
   if (mood) return `A well-rated ${kind} for a ${mood.toLowerCase()} mood.`;
   if (closest && closest.genres.length > 0) return `A well-rated ${kind} in the same vein as ${closest.title}.`;
   return `A well-rated ${kind} worth an evening.`;
@@ -261,8 +277,8 @@ export async function recommendFromTmdb(
 
   const score = ({ match, support }: Candidate) =>
     Math.min(support, 2.2) +
-    similarity(match.genres, taste) * 0.9 +
-    quality(match) * 0.6 +
+    similarity(match.genres, taste) * 1.1 +
+    quality(match) * 0.5 +
     (languages.has(match.language) ? 0.3 : 0) +
     (filters.format === "all" ? formatShare(match.type) * 0.25 : 0) -
     match.genres.filter((genre) => avoid.has(genre)).length * 0.5;
@@ -306,7 +322,7 @@ export async function recommendFromTmdb(
         checked.add(candidate.match.id);
         const { details, keywords } = looked[index] ?? { details: null, keywords: [] };
         if (!details || !matchesFilters(details, filters)) return;
-        found.push({ ...details, reason: explain(candidate, details.genres, keywords, seeds) });
+        found.push({ ...details, reason: explain(candidate, details.genres, keywords, seeds, selection.moods) });
       });
     }
     if (found.length >= BATCH_SIZE) break;

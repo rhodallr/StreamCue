@@ -265,15 +265,14 @@ function toDetails(details: TmdbDetails, mediaType: MediaType): TitleDetails | n
 
 /** The keyword with exactly this name, allowing for a plural and for places filed as "paris, france". */
 export async function findKeyword(name: string): Promise<Keyword | null> {
-  const singular = name.replace(/s$/, "");
-  const list = await tmdb<{ results?: Keyword[] }>("/search/keyword", { query: singular }, WEEK);
-  const names = [name, singular];
-  const results = list.results ?? [];
-  return (
-    results.find((keyword) => names.includes(keyword.name.toLowerCase())) ??
-    results.find((keyword) => names.some((wanted) => keyword.name.toLowerCase().startsWith(`${wanted}, `))) ??
-    null
-  );
+  for (const wanted of new Set([name, name.replace(/s$/, "")])) {
+    const { results = [] } = await tmdb<{ results?: Keyword[] }>("/search/keyword", { query: wanted }, WEEK);
+    const match =
+      results.find((keyword) => keyword.name.toLowerCase() === wanted) ??
+      results.find((keyword) => keyword.name.toLowerCase().startsWith(`${wanted}, `));
+    if (match) return match;
+  }
+  return null;
 }
 
 export async function getRelated(match: TmdbMatch, page: number): Promise<TmdbMatch[]> {
