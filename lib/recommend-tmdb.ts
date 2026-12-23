@@ -102,8 +102,9 @@ async function findSeeds(titles: readonly TitleRef[]): Promise<Seed[]> {
       const match = await findOnTmdb(title);
       if (!match) return null;
       const details = await orNull(getDetailsAndKeywords(match));
-      const implied = findGenres((details?.keywords ?? []).map(({ name }) => name).join(" ; ")).filter((genre) => !hasGenre(match.type, genre));
-      return { match, genres: [...match.genres, ...implied], keywords: (details?.keywords ?? []).filter(({ name }) => !NOT_A_THEME.test(name)) };
+      const keywords = (details?.keywords ?? []).filter(({ name }) => !NOT_A_THEME.test(name));
+      const implied = findGenres(keywords.map(({ name }) => name).join(" ; ")).filter((genre) => !hasGenre(match.type, genre));
+      return { match, genres: [...match.genres, ...implied], keywords };
     }),
   );
   return seeds.filter(isPresent);

@@ -3,7 +3,7 @@ import { checkCode, readCredentials, respond } from "@/lib/group/http";
 import { actionSchema } from "@/lib/group/requests";
 import { actOnGroup, GroupError, joinGroup, viewGroup } from "@/lib/group/service";
 
-// Starting a round and choosing a bridge pick can wait on OpenAI and TMDB.
+// Starting a round and choosing a bridge pick can wait on the AI and TMDB.
 export const maxDuration = 60;
 
 interface Context {

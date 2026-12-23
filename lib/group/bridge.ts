@@ -4,7 +4,7 @@ import type { Filters, Genre, Recommendation, TitleRef } from "@/types";
 import type { BridgePick } from "@/types/group";
 import { matchesFilters } from "@/lib/filters";
 import { mergeTastes } from "@/lib/group/taste";
-import { bridgeWithOpenAi, hasOpenAiKey, type BridgePerson } from "@/lib/openai";
+import { askForBridge, isAiAvailable, type BridgePerson } from "@/lib/ai";
 import { enrich, recommendWithoutAi } from "@/lib/recommend";
 import { findSample } from "@/lib/recommend-local";
 import { includesTitle } from "@/lib/titles";
@@ -24,7 +24,7 @@ interface Evidence {
 }
 
 async function bridgeWithAi(voters: readonly Voter[], exclude: readonly TitleRef[], filters: Filters): Promise<BridgePick | null> {
-  const candidates = (await bridgeWithOpenAi(voters, exclude, filters)).filter((title) => !includesTitle(exclude, title));
+  const candidates = (await askForBridge(voters, exclude, filters)).filter((title) => !includesTitle(exclude, title));
   const found = await Promise.all(
     candidates.map(async (candidate): Promise<BridgePick | null> => {
       const item = await enrich({ ...candidate, reason: "" });
@@ -113,12 +113,12 @@ async function bridgeFromGenres(voters: readonly Voter[], exclude: readonly Titl
 /** One title for a group that agreed on nothing. */
 export async function findBridgePick(voters: readonly Voter[], shown: readonly TitleRef[], filters: Filters): Promise<BridgePick | null> {
   const exclude = [...shown, ...voters.flatMap((voter) => voter.taste.titles)];
-  if (hasOpenAiKey()) {
+  if (isAiAvailable()) {
     try {
       const pick = await bridgeWithAi(voters, exclude, filters);
       if (pick) return pick;
     } catch (error) {
-      console.error("[bridge] OpenAI failed:", error instanceof Error ? error.message : error);
+      console.error("[bridge] AI failed:", error instanceof Error ? error.message : error);
     }
   }
   return bridgeFromGenres(voters, exclude, filters);

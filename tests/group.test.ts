@@ -12,7 +12,7 @@ const taste = (titles: TasteSelection["titles"] = []): TasteSelection => ({ titl
 
 beforeEach(() => {
   // No keys: built-in titles, held in memory.
-  for (const name of ["OPENAI_API_KEY", "TMDB_API_KEY", "KV_REST_API_URL", "UPSTASH_REDIS_REST_URL"]) vi.stubEnv(name, "");
+  for (const name of ["OPENROUTER_API_KEY", "OPENAI_API_KEY", "TMDB_API_KEY", "KV_REST_API_URL", "UPSTASH_REDIS_REST_URL"]) vi.stubEnv(name, "");
 });
 
 function stateOf(view: GroupView): GroupState {

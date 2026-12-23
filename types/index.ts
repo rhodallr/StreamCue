@@ -134,7 +134,7 @@ export interface SearchResponse {
 export interface RecommendResponse {
   recommendations: Recommendation[];
   /** Who chose the titles and wrote the reasons. */
-  picks: "openai" | "tmdb" | "sample";
+  picks: "ai" | "tmdb" | "sample";
   /** Where posters, ratings and availability came from. */
   metadata: "tmdb" | "sample";
 }

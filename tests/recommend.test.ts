@@ -95,6 +95,8 @@ function stubNetwork(openAi: (init?: RequestInit) => Response) {
 beforeEach(() => {
   vi.stubEnv("OPENAI_API_KEY", "");
   vi.stubEnv("OPENAI_MODEL", "");
+  vi.stubEnv("OPENROUTER_API_KEY", "");
+  vi.stubEnv("OPENROUTER_MODEL", "");
   vi.stubEnv("TMDB_API_KEY", "");
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -145,8 +147,9 @@ describe("with both keys", () => {
     });
 
     const result = await getRecommendations(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
-    expect(result).toMatchObject({ picks: "openai", metadata: "tmdb" });
-    expect(result.recommendations).toHaveLength(1);
+    expect(result).toMatchObject({ picks: "ai", metadata: "tmdb" });
+    // Tenet comes from TMDB, to make up for the titles that were dropped.
+    expect(result.recommendations.map(({ title }) => title)).toEqual(["Memento", "Tenet"]);
     expect(result.recommendations[0]).toMatchObject({
       title: "Memento", imdbId: "tt0000002", rating: 8.2, genres: ["Thriller"], reason: "Because you like puzzles.",
       posterUrl: "https://image.tmdb.org/t/p/w500/2.jpg",
@@ -174,6 +177,58 @@ describe("with both keys", () => {
     const result = await getRecommendations(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
     expect(result).toMatchObject({ picks: "sample", metadata: "sample" });
     expect(result.recommendations).toHaveLength(BATCH_SIZE);
+  });
+});
+
+describe("with an OpenRouter key", () => {
+  let requests: Record<string, unknown>[] = [];
+  let respond: () => Response;
+
+  beforeEach(() => {
+    vi.stubEnv("OPENROUTER_API_KEY", "or-test");
+    vi.stubEnv("OPENAI_API_KEY", "sk-test");
+    vi.stubEnv("TMDB_API_KEY", "test-key");
+    vi.resetModules();
+    requests = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.hostname === "api.openai.com") throw new Error("OpenAI must not be used");
+      if (url.hostname !== "openrouter.ai") return tmdbResponse(url);
+      requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return respond();
+    });
+  });
+
+  it("uses private hosts, leaves names out and tops up from TMDB", async () => {
+    respond = () =>
+      json({
+        id: "1", object: "chat.completion", created: 1, model: "test",
+        choices: [{
+          index: 0, finish_reason: "stop",
+          message: {
+            role: "assistant", refusal: null,
+            content: JSON.stringify({ recommendations: [{ title: "Memento", year: 2000, type: "movie", genres: ["Thriller"], reason: "A puzzle." }] }),
+          },
+        }],
+      });
+    const { getRecommendations: recommend } = await import("@/lib/recommend");
+    const people = [{ name: "Priyanka", taste: selection }];
+    const result = await recommend(selection, [], NO_FEEDBACK, DEFAULT_FILTERS, people);
+    expect(result.picks).toBe("ai");
+    expect(result.recommendations.map(({ title }) => title)).toEqual(["Memento", "Tenet"]);
+    expect(requests[0]).toMatchObject({ provider: { data_collection: "deny", require_parameters: true }, response_format: { type: "json_schema" } });
+    expect(JSON.stringify(requests[0])).not.toContain("Priyanka");
+  });
+
+  it("carries on without AI once the daily limit is used up", async () => {
+    respond = () => json({ error: { code: 429, message: "Rate limit exceeded", metadata: { headers: { "X-RateLimit-Reset": String(Date.now() + 3_600_000) } } } }, 429);
+    const { getRecommendations: recommend } = await import("@/lib/recommend");
+    for (let batch = 0; batch < 3; batch++) {
+      const result = await recommend(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
+      expect(result.picks).toBe("tmdb");
+      expect(result.recommendations.length).toBeGreaterThan(0);
+    }
+    expect(requests).toHaveLength(1);
   });
 });
 

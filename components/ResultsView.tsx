@@ -368,7 +368,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
     return (
       <p className="mt-4 rounded-lg border border-line bg-surface px-4 py-2.5 text-sm text-muted">
         {snapshot.picks === "sample"
-          ? "These come from a small built-in list, so they may not reflect every pick. Add OpenAI and TMDB API keys for recommendations matched to your taste."
+          ? "These come from a small built-in list, so they may not reflect every pick. Add OpenRouter and TMDB API keys for recommendations matched to your taste."
           : "Showing sample ratings, prices and availability. Add a TMDB API key for live details."}
       </p>
     );

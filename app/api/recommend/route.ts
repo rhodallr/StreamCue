@@ -6,7 +6,7 @@ import { DEFAULT_FILTERS, isEmptySelection } from "@/lib/query";
 import { getRecommendations } from "@/lib/recommend";
 import { filtersSchema, tasteShape, titleSchema } from "@/lib/schemas";
 
-// Allows for one slow OpenAI response plus the TMDB lookups.
+// Allows for one slow AI response plus the TMDB lookups.
 export const maxDuration = 60;
 
 const requestSchema = z.object({

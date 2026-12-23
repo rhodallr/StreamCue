@@ -2,7 +2,7 @@
 
 Pick a few films and series you love, add a mood, and get recommendations across your streaming services.
 
-Built with Next.js (App Router), TypeScript, Tailwind CSS, OpenAI and TMDB. The API keys are optional: without them the app runs on built-in sample data.
+Built with Next.js (App Router), TypeScript, Tailwind CSS, OpenRouter and TMDB. The API keys are optional: without them the app runs on built-in sample data.
 
 ## Run it locally
 
@@ -28,20 +28,22 @@ Open http://localhost:3000.
 
 | Name | Needed for | Where to get it |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | AI picks and "why you'll like this" lines | [OpenAI dashboard](https://platform.openai.com/api-keys) |
+| `OPENROUTER_API_KEY` | AI picks and "why you'll like this" lines | [OpenRouter](https://openrouter.ai/settings/keys) (free, 50 requests a day) |
+| `OPENAI_API_KEY` | The same, when there is no OpenRouter key | [OpenAI dashboard](https://platform.openai.com/api-keys) (paid) |
 | `TMDB_API_KEY` | Posters, ratings and streaming availability | [TMDB settings](https://www.themoviedb.org/settings/api) (API key or read access token) |
 | `OMDB_API_KEY` | IMDb and Rotten Tomatoes scores | [OMDb](https://www.omdbapi.com/apikey.aspx) (free, 1,000 lookups a day) |
 | `KV_REST_API_URL` and `KV_REST_API_TOKEN` | Swiping with friends | [Upstash for Redis](https://vercel.com/marketplace/upstash/upstash-kv) on Vercel (free plan), which sets both for you |
 | `NEXT_PUBLIC_REGION` | Availability and currency, `GB` by default | Two-letter country code, such as `US` |
+| `OPENROUTER_MODEL` | Optional, one model to use instead of the free ones in `lib/ai.ts` | [OpenRouter models](https://openrouter.ai/models) |
 | `OPENAI_MODEL` | Optional model override, `gpt-6.1-terra` by default | [OpenAI models](https://developers.openai.com/api/docs/models) |
 
 What you get with each combination:
 
 | Keys set | Picks | Posters and availability |
 | --- | --- | --- |
-| OpenAI and TMDB | OpenAI | TMDB |
-| TMDB only | TMDB's related titles and top-rated lists | TMDB |
-| OpenAI only | OpenAI | Sample data where a title is known, otherwise blank |
+| AI and TMDB | AI, topped up from TMDB | TMDB |
+| TMDB only | Matched to your taste with TMDB's data | TMDB |
+| AI only | AI | Sample data where a title is known, otherwise blank |
 | Neither | Built-in samples | Sample data |
 
 `OMDB_API_KEY` works alongside any of these. Without it, cards show the TMDB score and link to IMDb and Rotten Tomatoes. OMDb has few Rotten Tomatoes scores for TV series, so missing ones are read from the title's Wikipedia article. A label such as "season average" says what the score covers.
@@ -70,14 +72,15 @@ git push -u origin main
 ## Deploy to Vercel
 
 1. Go to https://vercel.com/new and import the repository. Vercel detects Next.js, so leave the build settings alone.
-2. Open **Environment Variables** and add `OPENAI_API_KEY`, `TMDB_API_KEY`, `OMDB_API_KEY` and `NEXT_PUBLIC_REGION`.
+2. Open **Environment Variables** and add `OPENROUTER_API_KEY`, `TMDB_API_KEY`, `OMDB_API_KEY` and `NEXT_PUBLIC_REGION`.
 3. Select **Deploy**.
 
 To change a variable later, edit it under the project's **Settings → Environment Variables**, then redeploy. `NEXT_PUBLIC_REGION` is built into the app, so it only changes on a new deployment.
 
 ## Before you share it widely
 
-- **Protect your OpenAI bill.** `/api/recommend` is public and each uncached request costs money. Set a spending limit in OpenAI and add a rate-limit rule for that path in Vercel Firewall.
+- **AI requests are limited.** `/api/recommend` is public and each batch uses one AI request, shared by everyone on the site. When the daily limit runs out, picks carry on without AI. If you use a paid key, set a spending limit and add a rate-limit rule for that path in Vercel Firewall.
+- **Free models come and go.** If AI picks stop, choose new ones at https://openrouter.ai/models and update `lib/ai.ts`. StreamCue only uses hosts that don't collect prompts, and never sends names.
 - **Prices are estimates.** TMDB says where a title can be rented or bought, but not for how much. The app uses one typical rental and one typical purchase price per country, set in `lib/region.ts`.
 - **Ratings are for non-commercial use.** OMDb licenses its data under CC BY-NC 4.0, so you would need another source for ads or paid plans.
 - **Lists live in the browser.** Saved and seen titles are kept in `localStorage`, so they do not follow someone to another device.
@@ -102,12 +105,12 @@ lib/
   group/bridge.ts     The one pick for a group that matched on nothing
   group/client.ts     Keeps the page in step with the server
   group/image.ts      Draws the picture of the matches
-  recommend.ts        Chooses between OpenAI, TMDB and samples
+  recommend.ts        Chooses between AI, TMDB and samples
   recommend-tmdb.ts   Taste-based picks without AI
   vibe.ts             Turns a typed vibe into TMDB themes and genres
   recommend-local.ts  Ranking and search for the sample data
   search.ts           Title search across TMDB, Wikipedia and samples
-  openai.ts, tmdb.ts, omdb.ts, wikipedia.ts, wikipedia-ratings.ts
+  ai.ts, tmdb.ts, omdb.ts, wikipedia.ts, wikipedia-ratings.ts
                       API clients (server only)
   mock-data.ts        Sample titles
   constants.ts        Platforms, genres, moods and limits
