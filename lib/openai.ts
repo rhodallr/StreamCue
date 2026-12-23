@@ -13,6 +13,9 @@ const DEFAULT_MODEL = "gpt-6.1-terra";
 /** A few spares, since some suggestions may not be found on TMDB. */
 const REQUEST_COUNT = BATCH_SIZE + 4;
 
+/** Keeps the prompt affordable; repeats beyond this are dropped afterwards. */
+const MAX_LISTED = 400;
+
 const PicksSchema = z.object({
   recommendations: z.array(
     z.object({
@@ -107,7 +110,7 @@ function buildInput(
     ...(people.length > 0 && { people: people.map(describePerson) }),
     saved: feedback.saved.map(describe),
     passed: feedback.passed.map(describe),
-    exclude: exclude.map(describe),
+    exclude: exclude.slice(-MAX_LISTED).map(describe),
   });
 }
 

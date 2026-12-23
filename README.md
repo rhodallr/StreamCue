@@ -103,6 +103,8 @@ lib/
   group/client.ts     Keeps the page in step with the server
   group/image.ts      Draws the picture of the matches
   recommend.ts        Chooses between OpenAI, TMDB and samples
+  recommend-tmdb.ts   Taste-based picks without AI
+  vibe.ts             Turns a typed vibe into TMDB themes and genres
   recommend-local.ts  Ranking and search for the sample data
   search.ts           Title search across TMDB, Wikipedia and samples
   openai.ts, tmdb.ts, omdb.ts, wikipedia.ts, wikipedia-ratings.ts

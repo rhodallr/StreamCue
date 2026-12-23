@@ -8,17 +8,20 @@ interface Library {
   saved: Recommendation[];
   /** Titles marked "I've seen this", which are never recommended again. */
   watched: TitleRef[];
+  /** Recent "No"s, so the next visit brings something new. */
+  passed: TitleRef[];
 }
 
 const KEY = "streamcue:library";
-const EMPTY: Library = { saved: [], watched: [] };
+const EMPTY: Library = { saved: [], watched: [], passed: [] };
+const MAX_PASSED = 500;
 const listeners = new Set<() => void>();
 let current: Library | null = null;
 
 function load(): Library {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Library> | null;
-    return { saved: stored?.saved ?? [], watched: stored?.watched ?? [] };
+    return { saved: stored?.saved ?? [], watched: stored?.watched ?? [], passed: stored?.passed ?? [] };
   } catch {
     return EMPTY;
   }
@@ -71,6 +74,7 @@ export function removeSaved(title: TitleRef): void {
 
 export function markWatched({ title, year, type }: TitleRef): void {
   update((library) => ({
+    ...library,
     saved: without(library.saved, { title, year, type }),
     watched: [...without(library.watched, { title, year, type }), { title, year, type }],
   }));
@@ -80,6 +84,14 @@ export function unmarkWatched(title: TitleRef): void {
   update((library) => ({ ...library, watched: without(library.watched, title) }));
 }
 
-export function clearWatched(): void {
-  update((library) => ({ ...library, watched: [] }));
+export function markPassed({ title, year, type }: TitleRef): void {
+  update((library) => ({ ...library, passed: [...library.passed, { title, year, type }].slice(-MAX_PASSED) }));
+}
+
+export function unmarkPassed(title: TitleRef): void {
+  update((library) => ({ ...library, passed: without(library.passed, title) }));
+}
+
+export function clearHidden(): void {
+  update((library) => ({ ...library, watched: [], passed: [] }));
 }

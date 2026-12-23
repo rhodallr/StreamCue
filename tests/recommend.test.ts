@@ -17,7 +17,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 const listItem = (id: number, title: string, year: number) => ({
-  id, title, release_date: `${year}-01-01`, poster_path: `/${id}.jpg`,
+  id, title, release_date: `${year}-01-01`, poster_path: `/${id}.jpg`, genre_ids: [878, 28],
 });
 
 const providers = {
@@ -54,6 +54,10 @@ function tmdbResponse(url: URL): Response {
     });
   }
   if (path.endsWith("/recommendations")) return json({ results: [listItem(1, "Inception", 2010), listItem(2, "Memento", 2000)] });
+  if (path === "/search/keyword") {
+    const known = [{ id: 501, name: "heist" }, { id: 502, name: "paris, france" }, { id: 503, name: "heist gone wrong" }];
+    return json({ results: known.filter(({ name }) => name.includes(url.searchParams.get("query") ?? "")) });
+  }
   if (path.startsWith("/watch/providers/")) {
     return json({
       results: [
@@ -161,8 +165,8 @@ describe("with both keys", () => {
     stubNetwork(() => json({ error: { message: "quota" } }, 429));
     const result = await getRecommendations(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
     expect(result.picks).toBe("tmdb");
-    expect(result.recommendations.map((item) => item.title)).toEqual(["Memento", "Tenet"]);
-    expect(result.recommendations[0]?.reason).toBe("Viewers who liked Inception also rate this thriller film.");
+    expect(result.recommendations.map((item) => item.title).sort()).toEqual(["Memento", "Tenet"]);
+    expect(result.recommendations.find((item) => item.title === "Memento")?.reason).toBe("Viewers who liked Inception also rate this thriller film.");
   });
 
   it("falls back to the samples when everything fails", async () => {
@@ -191,10 +195,34 @@ describe("with a TMDB key only", () => {
       ...DEFAULT_FILTERS, format: "movie", platforms: ["max"], availability: "included",
     });
     const discover = requests.filter((url) => url.pathname.includes("/discover/"));
-    expect(discover).toHaveLength(1);
-    expect(Object.fromEntries(discover[0]!.searchParams)).toMatchObject({
-      watch_region: "GB", with_watch_providers: "1899", with_watch_monetization_types: "flatrate|free|ads",
-    });
+    expect(discover.length).toBeGreaterThan(0);
+    for (const url of discover) {
+      expect(Object.fromEntries(url.searchParams)).toMatchObject({
+        watch_region: "GB", with_watch_providers: "1899", with_watch_monetization_types: "flatrate|free|ads",
+      });
+    }
+  });
+
+  it("only returns titles that fit the filters", async () => {
+    const onNetflix = await getRecommendations(selection, [], NO_FEEDBACK, { ...DEFAULT_FILTERS, platforms: ["netflix"], availability: "included" });
+    expect(onNetflix.recommendations.length).toBeGreaterThan(0);
+    const onDisney = await getRecommendations(selection, [], NO_FEEDBACK, { ...DEFAULT_FILTERS, platforms: ["disney"], availability: "included" });
+    expect(onDisney.recommendations).toEqual([]);
+  });
+
+  it("searches by the genres of the picks when no mood is chosen", async () => {
+    await getRecommendations({ ...selection, moods: [] }, [], NO_FEEDBACK, { ...DEFAULT_FILTERS, format: "movie" });
+    const genres = requests.filter((url) => url.pathname.endsWith("/discover/movie")).map((url) => url.searchParams.get("with_genres"));
+    expect(genres).toContain("28,878");
+  });
+
+  it("turns a typed vibe into themes and genres", async () => {
+    const vibe = "funny heist films in Paris";
+    const { recommendations } = await getRecommendations({ titles: [], moods: [], vibe }, [], NO_FEEDBACK, { ...DEFAULT_FILTERS, format: "movie" });
+    const discover = requests.filter((url) => url.pathname.endsWith("/discover/movie"));
+    expect(discover.map((url) => url.searchParams.get("with_keywords"))).toEqual(expect.arrayContaining(["501", "502"]));
+    expect(discover.map((url) => url.searchParams.get("with_genres"))).toContain("35");
+    expect(recommendations[0]?.reason).toMatch(/fits “heist and paris”/);
   });
 
   it("follows what was saved from earlier batches", async () => {

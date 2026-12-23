@@ -44,6 +44,16 @@ export function describeLength({ type, runtime, seasons, episodes }: Pick<TitleD
     .join(" · ");
 }
 
+/** Fast lookups against a long list, with the same rules as `isSameTitle`. */
+export function indexTitles(list: readonly TitleRef[]): (title: TitleRef) => boolean {
+  const byName = new Map<string, TitleRef[]>();
+  for (const entry of list) {
+    const name = normalizeTitle(entry.title);
+    byName.set(name, [...(byName.get(name) ?? []), entry]);
+  }
+  return (title) => includesTitle(byName.get(normalizeTitle(title.title)) ?? [], title);
+}
+
 export function typeLabel(type: MediaType): string {
   return type === "movie" ? "Movie" : "TV Series";
 }

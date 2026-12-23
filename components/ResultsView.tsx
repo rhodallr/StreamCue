@@ -11,7 +11,7 @@ import { SavedList } from "@/components/SavedList";
 import { SwipeDeck } from "@/components/SwipeDeck";
 import { getMood, MAX_EXCLUDED, MAX_FEEDBACK } from "@/lib/constants";
 import { countActiveFilters, matchesFilters } from "@/lib/filters";
-import { getLibrary, markWatched, removeSaved, saveTitle, unmarkWatched, useLibrary } from "@/lib/library";
+import { getLibrary, markPassed, markWatched, removeSaved, saveTitle, unmarkPassed, unmarkWatched, useLibrary } from "@/lib/library";
 import {
   DEFAULT_FILTERS,
   isEmptySelection,
@@ -36,9 +36,10 @@ const SECONDARY_BUTTON =
 const PRIMARY_BUTTON =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-cue px-5 py-3 font-semibold text-cue-ink transition-colors hover:bg-cue/85 disabled:opacity-60";
 
-function savedAndWatched(): TitleRef[] {
-  const { saved, watched } = getLibrary();
-  return [...watched, ...saved];
+/** Titles already dealt with. The list is cut from the front, so "No"s are the first to come round again. */
+function alreadyDecided(): TitleRef[] {
+  const { saved, watched, passed } = getLibrary();
+  return [...passed, ...watched, ...saved];
 }
 
 const toRef = ({ title, year, type }: TitleRef): TitleRef => ({ title, year, type });
@@ -166,7 +167,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
             await requestBatch(
               selection,
               filters,
-              savedAndWatched(),
+              alreadyDecided(),
               { saved: [], passed: [] },
               controller.signal,
             ),
@@ -223,7 +224,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
       const batch = await requestBatch(
         selection,
         filters,
-        [...savedAndWatched(), ...(snapshot?.shown ?? [])],
+        [...alreadyDecided(), ...(snapshot?.shown ?? [])],
         snapshot ? collectFeedback(snapshot) : { saved: [], passed: [] },
       );
       // Merged into the latest state, because swiping carries on while this loads.
@@ -259,6 +260,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
   function decide(item: Recommendation, decision: Decision) {
     if (decision === "saved") saveTitle(item);
     if (decision === "watched") markWatched(item);
+    if (decision === "passed") markPassed(item);
     setSnapshot((current) => current && { ...current, decisions: { ...current.decisions, [item.id]: decision } });
     setHistory((current) => [...current, item.id]);
   }
@@ -270,6 +272,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
     const { [item.id]: decision, ...decisions } = snapshot.decisions;
     if (decision === "saved") removeSaved(item);
     if (decision === "watched") unmarkWatched(item);
+    if (decision === "passed") unmarkPassed(item);
     setSnapshot({ ...snapshot, decisions });
     setHistory(history.slice(0, -1));
   }

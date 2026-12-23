@@ -3,11 +3,13 @@
 import { X } from "lucide-react";
 import { Poster } from "@/components/Poster";
 import { WatchInfo } from "@/components/WatchInfo";
-import { clearWatched, removeSaved, useLibrary } from "@/lib/library";
+import { clearHidden, removeSaved, useLibrary } from "@/lib/library";
 import { describeLength, typeLabel } from "@/lib/titles";
 
 export function SavedList() {
-  const { saved, watched } = useLibrary();
+  const { saved, watched, passed } = useLibrary();
+  const hiddenCount = watched.length + passed.length;
+  const hidden = [watched.length > 0 && `${watched.length} seen`, passed.length > 0 && `${passed.length} skipped`].filter(Boolean).join(" and ");
   return (
     <div>
       {saved.length === 0 ? (
@@ -43,12 +45,12 @@ export function SavedList() {
       )}
       <p className="mt-3 text-xs text-pretty text-muted">
         Saved in this browser only.
-        {watched.length > 0 && (
+        {hiddenCount > 0 && (
           <>
             {" "}
-            {watched.length} seen {watched.length === 1 ? "title is" : "titles are"} hidden.{" "}
-            <button type="button" onClick={clearWatched} className="underline underline-offset-2 hover:text-ink">
-              Show {watched.length === 1 ? "it" : "them"} again
+            {hidden} {hiddenCount === 1 ? "title is" : "titles are"} hidden from new suggestions.{" "}
+            <button type="button" onClick={clearHidden} className="underline underline-offset-2 hover:text-ink">
+              Allow {hiddenCount === 1 ? "it" : "them"} again
             </button>
           </>
         )}

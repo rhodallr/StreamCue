@@ -4,7 +4,7 @@ import { REGION } from "@/lib/region";
 export const BATCH_SIZE = 20;
 export const MAX_TITLES = 12;
 export const MAX_VIBE_LENGTH = 200;
-export const MAX_EXCLUDED = 400;
+export const MAX_EXCLUDED = 1500;
 export const MAX_FEEDBACK = 30;
 export const PRICE_CEILING = 20;
 
@@ -25,16 +25,17 @@ export const GENRES: readonly Genre[] = [
   "Thriller",
 ];
 
-export const MOODS: readonly { id: MoodId; label: string; genres: Genre[] }[] = [
-  { id: "cozy", label: "Cozy", genres: ["Comedy", "Family"] },
-  { id: "mind-bending", label: "Mind-bending", genres: ["Sci-Fi", "Mystery"] },
+/** `avoid` marks genres that spoil the mood, and `keywords` are TMDB themes that suit it. */
+export const MOODS: readonly { id: MoodId; label: string; genres: Genre[]; avoid?: Genre[]; keywords?: string[] }[] = [
+  { id: "cozy", label: "Cozy", genres: ["Comedy", "Family"], avoid: ["Crime", "Horror", "Thriller", "Action"] },
+  { id: "mind-bending", label: "Mind-bending", genres: ["Sci-Fi", "Mystery"], keywords: ["time travel", "alternate reality", "dream"] },
   { id: "fast-paced", label: "Fast-paced", genres: ["Action"] },
   { id: "slow-burn", label: "Slow burn", genres: ["Drama", "Mystery"] },
-  { id: "dark-comedy", label: "Dark comedy", genres: ["Comedy", "Crime"] },
-  { id: "true-story", label: "True story", genres: ["Documentary"] },
+  { id: "dark-comedy", label: "Dark comedy", genres: ["Comedy", "Crime"], avoid: ["Family", "Animation"], keywords: ["dark comedy"] },
+  { id: "true-story", label: "True story", genres: ["Documentary"], keywords: ["based on true story", "biography"] },
   { id: "visual-masterpiece", label: "Visual masterpiece", genres: ["Adventure", "Animation"] },
   { id: "weekend-binge", label: "Weekend binge", genres: ["Drama", "Crime"] },
-  { id: "feel-good", label: "Feel-good", genres: ["Comedy", "Romance"] },
+  { id: "feel-good", label: "Feel-good", genres: ["Comedy", "Romance"], avoid: ["Crime", "Horror", "Thriller"], keywords: ["feel good"] },
   { id: "edge-of-seat", label: "Edge of your seat", genres: ["Thriller"] },
 ];
 
