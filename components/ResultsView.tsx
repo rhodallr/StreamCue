@@ -1,14 +1,17 @@
 "use client";
 
-import { ArrowLeft, LoaderCircle, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, LayoutGrid, LoaderCircle, RefreshCw, SlidersHorizontal, SquareStack } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { Filters, RecommendResponse, TasteSelection } from "@/types";
+import type { Decision, Feedback, Filters, Recommendation, RecommendResponse, TasteSelection, TitleRef } from "@/types";
 import { FilterPanel } from "@/components/FilterPanel";
 import { RecommendationCard } from "@/components/RecommendationCard";
-import { getMood, MAX_EXCLUDED } from "@/lib/constants";
+import { SavedList } from "@/components/SavedList";
+import { SwipeDeck } from "@/components/SwipeDeck";
+import { getMood, MAX_EXCLUDED, MAX_FEEDBACK } from "@/lib/constants";
 import { countActiveFilters, matchesFilters } from "@/lib/filters";
+import { getLibrary, markWatched, removeSaved, saveTitle, unmarkWatched, useLibrary } from "@/lib/library";
 import {
   DEFAULT_FILTERS,
   isEmptySelection,
@@ -18,43 +21,69 @@ import {
   serializeSelection,
 } from "@/lib/query";
 import { readSnapshot, writeSnapshot, type ResultsSnapshot } from "@/lib/results-cache";
+import { includesTitle } from "@/lib/titles";
 
-type Request = "initial" | "more" | "refresh";
+type View = "swipe" | "grid";
 
 const URL_SYNC_MS = 250;
-const GRID = "grid gap-3 sm:grid-cols-2 sm:gap-5 md:grid-cols-3 xl:grid-cols-4";
+/** Fetch the next batch while there are still a few cards to look at. */
+const LOW_DECK = 5;
+/** Stop asking on our own when this many batches in a row add nothing that fits the filters. */
+const MAX_FRUITLESS_LOADS = 3;
+const GRID = "grid gap-3 sm:grid-cols-2 sm:gap-5 md:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3";
 const SECONDARY_BUTTON =
   "inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-surface px-4 py-2.5 font-medium transition-colors hover:border-muted/60 hover:bg-raised disabled:opacity-60";
 const PRIMARY_BUTTON =
   "inline-flex items-center justify-center gap-2 rounded-lg bg-cue px-5 py-3 font-semibold text-cue-ink transition-colors hover:bg-cue/85 disabled:opacity-60";
 
+function savedAndWatched(): TitleRef[] {
+  const { saved, watched } = getLibrary();
+  return [...watched, ...saved];
+}
+
+const toRef = ({ title, year, type }: TitleRef): TitleRef => ({ title, year, type });
+
 async function requestBatch(
   selection: TasteSelection,
   filters: Filters,
-  previous: ResultsSnapshot | null,
-  replace: boolean,
+  exclude: readonly TitleRef[],
+  feedback: Feedback,
   signal?: AbortSignal,
-): Promise<ResultsSnapshot> {
+): Promise<RecommendResponse> {
   const response = await fetch("/api/recommend", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...selection, filters, exclude: previous?.seen.slice(-MAX_EXCLUDED) ?? [] }),
+    body: JSON.stringify({ ...selection, ...feedback, filters, exclude: exclude.slice(-MAX_EXCLUDED).map(toRef) }),
     signal,
   });
   if (!response.ok) throw new Error(`Recommendations responded ${response.status}`);
-  const { recommendations, picks, metadata } = (await response.json()) as RecommendResponse;
+  return (await response.json()) as RecommendResponse;
+}
 
-  if (recommendations.length === 0 && previous) return { ...previous, exhausted: true };
+function addBatch(
+  current: ResultsSnapshot | null,
+  { recommendations, picks, metadata }: RecommendResponse,
+  replace: boolean,
+): ResultsSnapshot {
+  const isFinished = recommendations.length === 0;
   return {
-    items: replace || !previous ? recommendations : [...previous.items, ...recommendations],
-    seen: [
-      ...(previous?.seen ?? []),
-      ...recommendations.map(({ title, year, type }) => ({ title, year, type })),
+    // Decided cards stay, so they can still be undone.
+    items: [
+      ...(current?.items ?? []).filter((item) => !replace || isFinished || current?.decisions[item.id]),
+      ...recommendations,
     ],
-    picks,
-    metadata,
-    exhausted: recommendations.length === 0,
+    shown: [...(current?.shown ?? []), ...recommendations.map(toRef)],
+    decisions: current?.decisions ?? {},
+    picks: isFinished && current ? current.picks : picks,
+    metadata: isFinished && current ? current.metadata : metadata,
+    exhausted: isFinished,
   };
+}
+
+function collectFeedback({ items, decisions }: ResultsSnapshot): Feedback {
+  const decided = (decision: Decision) =>
+    items.filter((item) => decisions[item.id] === decision).slice(-MAX_FEEDBACK).map(toRef);
+  return { saved: decided("saved"), passed: decided("passed") };
 }
 
 function describeSelection({ titles, moods, vibe }: TasteSelection): string {
@@ -71,18 +100,38 @@ function Message({ title, body, children }: { title: string; body: string; child
   );
 }
 
-function LoadingGrid() {
+function LoadingCard() {
   return (
-    <div className={GRID} aria-hidden="true">
-      {Array.from({ length: 6 }, (_, index) => (
-        <div key={index} className="flex animate-pulse gap-4 rounded-2xl border border-line bg-surface p-3 sm:flex-col">
-          <div className="aspect-2/3 w-24 shrink-0 rounded-lg bg-raised sm:w-full" />
-          <div className="flex-1 space-y-3 py-1">
-            <div className="h-4 w-3/4 rounded bg-raised" />
-            <div className="h-3 w-1/2 rounded bg-raised" />
-            <div className="h-3 rounded bg-raised" />
-          </div>
-        </div>
+    <div aria-hidden="true" className="mx-auto w-full max-w-sm animate-pulse overflow-hidden rounded-3xl border border-line bg-surface">
+      <div className="h-[clamp(13rem,42dvh,27rem)] bg-raised" />
+      <div className="space-y-3 p-4">
+        <div className="h-5 w-2/3 rounded bg-raised" />
+        <div className="h-3 w-1/2 rounded bg-raised" />
+        <div className="h-12 w-3/4 rounded bg-raised" />
+        <div className="h-3 rounded bg-raised" />
+      </div>
+    </div>
+  );
+}
+
+function ViewSwitch({ view, onChange }: { view: View; onChange: (view: View) => void }) {
+  const options = [
+    { value: "swipe", label: "Swipe", Icon: SquareStack },
+    { value: "grid", label: "Grid", Icon: LayoutGrid },
+  ] as const;
+  return (
+    <div role="group" aria-label="View" className="flex rounded-lg border border-line bg-surface p-1">
+      {options.map(({ value, label, Icon }) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={view === value}
+          onClick={() => onChange(value)}
+          className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:text-ink aria-pressed:bg-line aria-pressed:text-ink"
+        >
+          <Icon className="size-4" aria-hidden="true" />
+          {label}
+        </button>
       ))}
     </div>
   );
@@ -90,12 +139,16 @@ function LoadingGrid() {
 
 export function ResultsView() {
   const searchParams = useSearchParams();
+  const library = useLibrary();
   const [selection] = useState(() => parseSelection(searchParams));
   const [filters, setFilters] = useState(() => parseFilters(searchParams));
+  const [view, setView] = useState<View>(() => (searchParams.get("view") === "grid" ? "grid" : "swipe"));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<ResultsSnapshot | null>(null);
+  const [history, setHistory] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState<Request | null>("initial");
+  const [busy, setBusy] = useState(true);
+  const [fruitlessLoads, setFruitlessLoads] = useState(0);
 
   const empty = isEmptySelection(selection);
   const selectionKey = serializeSelection(selection).toString();
@@ -105,51 +158,121 @@ export function ResultsView() {
     const controller = new AbortController();
     async function loadFirstBatch() {
       try {
+        const stored = readSnapshot(selectionKey);
         const loaded =
-          readSnapshot(selectionKey) ?? (await requestBatch(selection, filters, null, true, controller.signal));
+          stored ??
+          addBatch(
+            null,
+            await requestBatch(
+              selection,
+              filters,
+              savedAndWatched(),
+              { saved: [], passed: [] },
+              controller.signal,
+            ),
+            true,
+          );
         if (controller.signal.aborted) return;
-        writeSnapshot(selectionKey, loaded);
         setSnapshot(loaded);
       } catch {
         if (controller.signal.aborted) return;
         setFailed(true);
       }
-      setBusy(null);
+      setBusy(false);
     }
     void loadFirstBatch();
     return () => controller.abort();
-    // Filters are applied in the browser, so changing them must not refetch.
+    // Filters and the saved list are applied in the browser, so changing them must not start over.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [empty, selection, selectionKey]);
 
   useEffect(() => {
+    if (snapshot) writeSnapshot(selectionKey, snapshot);
+  }, [selectionKey, snapshot]);
+
+  useEffect(() => {
     if (empty) return;
     const timer = setTimeout(() => {
-      window.history.replaceState(null, "", `/results?${resultsQuery(selection, filters)}`);
+      const query = `${resultsQuery(selection, filters)}${view === "grid" ? "&view=grid" : ""}`;
+      window.history.replaceState(null, "", `/results?${query}`);
     }, URL_SYNC_MS);
     return () => clearTimeout(timer);
-  }, [empty, selection, filters]);
+  }, [empty, selection, filters, view]);
 
-  async function load(request: Request) {
-    setBusy(request);
+  const items = useMemo(() => snapshot?.items ?? [], [snapshot]);
+  /** Still to be decided on, whatever the filters say. */
+  const pending = useMemo(
+    () =>
+      items.filter(
+        (item) =>
+          !snapshot?.decisions[item.id] && !includesTitle(library.watched, item) && !includesTitle(library.saved, item),
+      ),
+    [items, snapshot, library],
+  );
+  const visible = useMemo(() => pending.filter((item) => matchesFilters(item, filters)), [pending, filters]);
+  const presentPlatforms = useMemo(
+    () => new Set(pending.flatMap((item) => item.offers.flatMap((offer) => offer.platform ?? []))),
+    [pending],
+  );
+  const presentGenres = useMemo(() => new Set(pending.flatMap((item) => item.genres)), [pending]);
+
+  async function load({ replace = false } = {}) {
+    setBusy(true);
     setFailed(false);
     try {
-      const loaded = await requestBatch(selection, filters, snapshot, request !== "more");
-      writeSnapshot(selectionKey, loaded);
-      setSnapshot(loaded);
+      const batch = await requestBatch(
+        selection,
+        filters,
+        [...savedAndWatched(), ...(snapshot?.shown ?? [])],
+        snapshot ? collectFeedback(snapshot) : { saved: [], passed: [] },
+      );
+      // Merged into the latest state, because swiping carries on while this loads.
+      setSnapshot((current) => addBatch(current, batch, replace));
+      const isFruitful = batch.recommendations.some((item) => matchesFilters(item, filters));
+      setFruitlessLoads((count) => (isFruitful ? 0 : count + 1));
     } catch {
       setFailed(true);
     }
-    setBusy(null);
+    setBusy(false);
   }
 
-  const items = useMemo(() => snapshot?.items ?? [], [snapshot]);
-  const visible = useMemo(() => items.filter((item) => matchesFilters(item, filters)), [items, filters]);
-  const presentPlatforms = useMemo(
-    () => new Set(items.flatMap((item) => item.offers.flatMap((offer) => offer.platform ?? []))),
-    [items],
-  );
-  const presentGenres = useMemo(() => new Set(items.flatMap((item) => item.genres)), [items]);
+  const canLoadMore = snapshot !== null && !snapshot.exhausted;
+  const shouldLoadMore =
+    canLoadMore && !busy && !failed && visible.length <= LOW_DECK && fruitlessLoads < MAX_FRUITLESS_LOADS;
+  useEffect(() => {
+    // Waiting a moment avoids a request for every step while filters are being changed.
+    if (!shouldLoadMore) return;
+    const timer = setTimeout(() => void load(), 400);
+    return () => clearTimeout(timer);
+    // `load` changes on every render; restarting the timer for that would never let it fire.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shouldLoadMore, filters]);
+
+  function changeFilters(next: Filters) {
+    setFilters(next);
+    // Different filters can turn up titles the last ones couldn't.
+    setFruitlessLoads(0);
+    setFailed(false);
+    setSnapshot((current) => current && { ...current, exhausted: false });
+  }
+
+  function decide(item: Recommendation, decision: Decision) {
+    if (decision === "saved") saveTitle(item);
+    if (decision === "watched") markWatched(item);
+    setSnapshot((current) => current && { ...current, decisions: { ...current.decisions, [item.id]: decision } });
+    setHistory((current) => [...current, item.id]);
+  }
+
+  function undo() {
+    const id = history.at(-1);
+    const item = items.find((entry) => entry.id === id);
+    if (!snapshot || !item) return;
+    const { [item.id]: decision, ...decisions } = snapshot.decisions;
+    if (decision === "saved") removeSaved(item);
+    if (decision === "watched") unmarkWatched(item);
+    setSnapshot({ ...snapshot, decisions });
+    setHistory(history.slice(0, -1));
+  }
 
   if (empty) {
     return (
@@ -164,139 +287,172 @@ export function ResultsView() {
   }
 
   const activeFilters = countActiveFilters(filters);
-  const moreButton = (className: string) => (
-    <button type="button" onClick={() => load("more")} disabled={busy !== null} className={className}>
-      {busy === "more" ? (
-        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-      ) : (
-        <Plus className="size-4" aria-hidden="true" />
-      )}
-      {busy === "more" ? "Finding more…" : "More like these"}
-    </button>
-  );
+  const isSearching = busy || shouldLoadMore;
 
   function renderResults() {
-    if (!snapshot) {
-      if (busy) return <LoadingGrid />;
-      return (
-        <Message title="We couldn’t load your recommendations" body="Check your connection and try again. Your picks are saved.">
-          <button type="button" onClick={() => load("initial")} className={PRIMARY_BUTTON}>
-            Try again
-          </button>
-        </Message>
-      );
-    }
     if (visible.length === 0) {
+      if (isSearching) return <LoadingCard />;
+      if (failed) {
+        return (
+          <Message title="We couldn’t load your recommendations" body="Check your connection and try again. Your picks are saved.">
+            <button type="button" onClick={() => load()} className={PRIMARY_BUTTON}>
+              Try again
+            </button>
+          </Message>
+        );
+      }
       return (
         <Message
-          title="No matches with these filters"
+          title={activeFilters > 0 ? "Nothing left with these filters" : "That’s everything for these picks"}
           body={
-            snapshot.exhausted
-              ? "There’s nothing new left for these picks. Loosen the filters or change your picks."
-              : "Loosen the filters, or ask for another batch that fits them."
+            activeFilters > 0
+              ? "Loosen the filters to see more, or change what you picked."
+              : "Change what you picked to get a fresh set."
           }
         >
           {activeFilters > 0 && (
-            <button type="button" onClick={() => setFilters(DEFAULT_FILTERS)} className={SECONDARY_BUTTON}>
+            <button type="button" onClick={() => changeFilters(DEFAULT_FILTERS)} className={PRIMARY_BUTTON}>
               Reset filters
             </button>
           )}
-          {!snapshot.exhausted && moreButton(PRIMARY_BUTTON)}
+          {canLoadMore && (
+            <button type="button" onClick={() => load()} className={SECONDARY_BUTTON}>
+              Look for more
+            </button>
+          )}
+          {history.length > 0 && (
+            <button type="button" onClick={undo} className={SECONDARY_BUTTON}>
+              Undo last choice
+            </button>
+          )}
+          <Link href={`/?${selectionKey}`} className={SECONDARY_BUTTON}>
+            Edit picks
+          </Link>
         </Message>
+      );
+    }
+    if (view === "swipe") {
+      return (
+        <SwipeDeck
+          items={visible}
+          availability={filters.availability}
+          onDecide={decide}
+          onUndo={history.length > 0 ? undo : null}
+        />
       );
     }
     return (
       <>
-        <div className={`${GRID} ${busy === "refresh" ? "opacity-50" : ""} transition-opacity`}>
+        <div className={GRID}>
           {visible.map((item) => (
-            <RecommendationCard key={item.id} item={item} />
+            <RecommendationCard key={item.id} item={item} availability={filters.availability} onDecide={decide} />
           ))}
         </div>
-        <div className="mt-8 flex justify-center">
-          {snapshot.exhausted ? (
-            <p className="text-muted">That’s everything we have for these picks. Change them to see more.</p>
-          ) : (
-            moreButton(PRIMARY_BUTTON)
-          )}
-        </div>
+        {canLoadMore && (
+          <div className="mt-8 flex justify-center">
+            <button type="button" onClick={() => load()} disabled={busy} className={PRIMARY_BUTTON}>
+              {busy && <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />}
+              {busy ? "Finding more…" : "More like these"}
+            </button>
+          </div>
+        )}
       </>
     );
   }
 
+  function renderNotice() {
+    if (snapshot?.metadata !== "sample") return null;
+    return (
+      <p className="mt-4 rounded-lg border border-line bg-surface px-4 py-2.5 text-sm text-muted">
+        {snapshot.picks === "sample"
+          ? "These come from a small built-in list, so they may not reflect every pick. Add OpenAI and TMDB API keys for recommendations matched to your taste."
+          : "Showing sample ratings, prices and availability. Add a TMDB API key for live details."}
+      </p>
+    );
+  }
+
   return (
-    <div className="pt-8 sm:pt-10">
+    <div className="pt-5 sm:pt-10">
       <Link href={`/?${selectionKey}`} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-ink">
         <ArrowLeft className="size-4" aria-hidden="true" />
         Edit picks
       </Link>
-      <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
+      <div className="mt-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-3 sm:mt-3">
         <div className="min-w-0">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Watch next</h1>
-          <p className="mt-2 line-clamp-2 max-w-2xl text-muted">Based on {describeSelection(selection)}</p>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-4xl">Watch next</h1>
+          <p className="mt-1 line-clamp-1 max-w-2xl text-muted sm:mt-2 sm:line-clamp-2">
+            Based on {describeSelection(selection)}
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => load("refresh")}
-          disabled={busy !== null || !snapshot || snapshot.exhausted}
-          className={SECONDARY_BUTTON}
-        >
-          <RefreshCw className={`size-4 ${busy === "refresh" ? "animate-spin" : ""}`} aria-hidden="true" />
-          Refresh
-        </button>
-      </div>
-
-      {snapshot?.metadata === "sample" && (
-        <p className="mt-5 rounded-lg border border-line bg-surface px-4 py-2.5 text-sm text-muted">
-          {snapshot.picks === "sample"
-            ? "These come from a small built-in list, so they may not reflect every pick. Add OpenAI and TMDB API keys for recommendations matched to your taste."
-            : "Showing sample ratings, prices and availability. Add a TMDB API key for live details."}
-        </p>
-      )}
-
-      <div className="mt-6 gap-8 lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <aside aria-label="Filters" className="mb-5 lg:mb-0">
+        <div className="flex items-center gap-2 max-lg:w-full">
           <button
             type="button"
             aria-expanded={filtersOpen}
             aria-controls="filters"
             onClick={() => setFiltersOpen(!filtersOpen)}
-            className={`${SECONDARY_BUTTON} w-full lg:hidden`}
+            className={`${SECONDARY_BUTTON} flex-1 lg:hidden`}
           >
             <SlidersHorizontal className="size-4" aria-hidden="true" />
             {activeFilters > 0 ? `Filters (${activeFilters})` : "Filters"}
           </button>
-          <div id="filters" className={`${filtersOpen ? "mt-5" : "hidden"} lg:mt-0 lg:block`}>
-            <FilterPanel
-              filters={filters}
-              onChange={setFilters}
-              presentPlatforms={presentPlatforms}
-              presentGenres={presentGenres}
-            />
-          </div>
+          <ViewSwitch view={view} onChange={setView} />
+          <button
+            type="button"
+            onClick={() => load({ replace: true })}
+            disabled={busy || !canLoadMore}
+            aria-label="Refresh with a new set"
+            title="Refresh with a new set"
+            className={`${SECONDARY_BUTTON} px-3`}
+          >
+            <RefreshCw className={`size-5 ${busy ? "animate-spin" : ""}`} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      {renderNotice()}
+
+      <div
+        className={`mt-5 gap-8 sm:mt-6 lg:grid ${
+          view === "swipe" ? "lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_19rem]" : "lg:grid-cols-[16rem_minmax(0,1fr)]"
+        }`}
+      >
+        <aside id="filters" aria-label="Filters" className={`mb-8 lg:mb-0 lg:block ${filtersOpen ? "" : "hidden"}`}>
+          <FilterPanel
+            filters={filters}
+            onChange={changeFilters}
+            presentPlatforms={presentPlatforms}
+            presentGenres={presentGenres}
+          />
+          {activeFilters > 0 && (
+            <button
+              type="button"
+              onClick={() => changeFilters(DEFAULT_FILTERS)}
+              className="mt-6 text-sm text-muted underline underline-offset-4 hover:text-ink"
+            >
+              Reset filters
+            </button>
+          )}
         </aside>
 
-        <section aria-label="Recommendations" aria-busy={busy !== null}>
-          <div className="mb-4 flex min-h-6 items-center justify-between gap-4 text-sm text-muted">
-            <p role="status">
-              {snapshot
-                ? `Showing ${visible.length} of ${items.length}`
-                : busy
-                  ? "Finding things you’ll like…"
-                  : ""}
-            </p>
-            {activeFilters > 0 && (
-              <button type="button" onClick={() => setFilters(DEFAULT_FILTERS)} className="underline underline-offset-4 hover:text-ink">
-                Reset filters
-              </button>
-            )}
-          </div>
-          {failed && snapshot && (
+        <section aria-label="Recommendations" aria-busy={busy} className="min-w-0 overflow-x-clip pb-2">
+          {failed && visible.length > 0 && (
             <p role="alert" className="mb-4 rounded-lg border border-cue/50 bg-cue/10 px-4 py-2.5 text-sm">
-              We couldn’t load another batch. Try again in a moment.
+              We couldn’t load another batch.{" "}
+              <button type="button" onClick={() => load()} className="font-medium underline underline-offset-2">
+                Try again
+              </button>
             </p>
           )}
           {renderResults()}
         </section>
+
+        {view === "swipe" && (
+          <aside aria-labelledby="list-heading" className="hidden xl:block">
+            <h2 id="list-heading" className="mb-3 text-lg font-semibold tracking-tight">
+              My list
+            </h2>
+            <SavedList />
+          </aside>
+        )}
       </div>
     </div>
   );

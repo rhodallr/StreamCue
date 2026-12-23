@@ -10,6 +10,14 @@ export function SiteFooter() {
         <a href="https://www.justwatch.com" className="underline underline-offset-2 hover:text-ink">
           JustWatch
         </a>
+        . IMDb and Rotten Tomatoes scores via{" "}
+        <a href="https://www.omdbapi.com" className="underline underline-offset-2 hover:text-ink">
+          OMDb
+        </a>
+        , used under{" "}
+        <a href="https://creativecommons.org/licenses/by-nc/4.0/" className="underline underline-offset-2 hover:text-ink">
+          CC BY-NC 4.0
+        </a>
         .
       </p>
     </footer>

@@ -5,6 +5,7 @@ import { normalizeTitle } from "@/lib/titles";
 
 export interface SampleTitle extends TitleDetails {
   moods: MoodId[];
+  overview: string;
   /** Completes a "why you'll like this" sentence. */
   hook: string;
 }
@@ -73,6 +74,7 @@ function sample(input: SampleInput): SampleTitle {
     moods,
     overview,
     hook,
+    imdbId: null,
     posterUrl: poster ? `https://image.tmdb.org/t/p/w500/${poster}.jpg` : null,
     watchUrl: null,
     offers: buildOffers(input),

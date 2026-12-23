@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import type { MoodId, PlatformId, RecommendResponse } from "@/types";
-import { GENRES, MAX_EXCLUDED, MAX_TITLES, MAX_VIBE_LENGTH, MOODS, PLATFORMS, PRICE_CEILING } from "@/lib/constants";
+import { GENRES, MAX_EXCLUDED, MAX_FEEDBACK, MAX_TITLES, MAX_VIBE_LENGTH, MOODS, PLATFORMS, PRICE_CEILING } from "@/lib/constants";
 import { DEFAULT_FILTERS, isEmptySelection } from "@/lib/query";
 import { getRecommendations } from "@/lib/recommend";
 
@@ -21,6 +21,8 @@ const requestSchema = z.object({
   moods: z.array(z.enum(MOODS.map((mood): MoodId => mood.id))).max(MOODS.length).default([]),
   vibe: z.string().trim().max(MAX_VIBE_LENGTH).default(""),
   exclude: z.array(titleSchema).max(MAX_EXCLUDED).default([]),
+  saved: z.array(titleSchema).max(MAX_FEEDBACK).default([]),
+  passed: z.array(titleSchema).max(MAX_FEEDBACK).default([]),
   filters: z
     .object({
       platforms: z.array(z.enum(PLATFORMS.map((platform): PlatformId => platform.id))).max(PLATFORMS.length),
@@ -37,9 +39,9 @@ export async function POST(request: NextRequest): Promise<NextResponse<Recommend
   const parsed = requestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "That request wasn't valid." }, { status: 400 });
 
-  const { exclude, filters, ...selection } = parsed.data;
+  const { exclude, saved, passed, filters, ...selection } = parsed.data;
   if (isEmptySelection(selection)) {
     return NextResponse.json({ error: "Pick at least one title or vibe first." }, { status: 400 });
   }
-  return NextResponse.json(await getRecommendations(selection, exclude, filters));
+  return NextResponse.json(await getRecommendations(selection, exclude, { saved, passed }, filters));
 }

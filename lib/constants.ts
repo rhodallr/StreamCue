@@ -1,10 +1,11 @@
 import type { Genre, MoodId, PlatformId } from "@/types";
 import { REGION } from "@/lib/region";
 
-export const BATCH_SIZE = 12;
+export const BATCH_SIZE = 20;
 export const MAX_TITLES = 12;
 export const MAX_VIBE_LENGTH = 200;
-export const MAX_EXCLUDED = 200;
+export const MAX_EXCLUDED = 400;
+export const MAX_FEEDBACK = 30;
 export const PRICE_CEILING = 20;
 
 export const GENRES: readonly Genre[] = [

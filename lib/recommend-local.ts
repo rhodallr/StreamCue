@@ -1,4 +1,4 @@
-import type { Filters, Recommendation, TasteSelection, TitleRef } from "@/types";
+import type { Filters, Recommendation, TasteSelection, TitleDetails, TitleRef } from "@/types";
 import { BATCH_SIZE, getMood } from "@/lib/constants";
 import { matchesFilters } from "@/lib/filters";
 import { SAMPLE_TITLES, type SampleTitle } from "@/lib/mock-data";
@@ -55,9 +55,9 @@ export function recommendFromSamples(
     .map(({ title }) => ({ ...toDetails(title), reason: explain(title, seeds, selection) }));
 }
 
-export function toDetails(sample: SampleTitle) {
-  const { id, title, year, type, posterUrl, overview, genres, rating, offers, watchUrl } = sample;
-  return { id, title, year, type, posterUrl, overview, genres, rating, offers, watchUrl };
+export function toDetails(sample: SampleTitle): TitleDetails {
+  const { id, title, year, type, posterUrl, imdbId, genres, rating, offers, watchUrl } = sample;
+  return { id, title, year, type, posterUrl, imdbId, genres, rating, offers, watchUrl };
 }
 
 export function findSample(ref: TitleRef): SampleTitle | undefined {

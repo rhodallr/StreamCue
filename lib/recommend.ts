@@ -1,11 +1,14 @@
 import "server-only";
 
-import type { Filters, Genre, Recommendation, RecommendResponse, TasteSelection, TitleRef } from "@/types";
+import type { Feedback, Filters, Genre, MediaType, Recommendation, RecommendResponse, TasteSelection, TitleRef } from "@/types";
 import { BATCH_SIZE, getMood } from "@/lib/constants";
 import { hasOpenAiKey, pickWithOpenAi, type AiPick } from "@/lib/openai";
 import { findSample, recommendFromSamples, toDetails } from "@/lib/recommend-local";
 import { includesTitle, normalizeTitle } from "@/lib/titles";
 import { discover, findOnTmdb, getRelated, getTmdbDetails, hasTmdbKey, type TmdbMatch } from "@/lib/tmdb";
+
+const RECENT_SAVES = 5;
+const MAX_DISCOVER_PAGES = 10;
 
 function logFailure(source: string, error: unknown): void {
   console.error(`[recommend] ${source} failed:`, error instanceof Error ? error.message : error);
@@ -46,7 +49,7 @@ function enrichFromSamples(pick: AiPick): Recommendation {
     genres: pick.genres,
     reason: pick.reason,
     posterUrl: null,
-    overview: "",
+    imdbId: null,
     rating: null,
     offers: [],
     watchUrl: null,
@@ -56,10 +59,11 @@ function enrichFromSamples(pick: AiPick): Recommendation {
 async function recommendWithAi(
   selection: TasteSelection,
   exclude: readonly TitleRef[],
+  feedback: Feedback,
   filters: Filters,
 ): Promise<RecommendResponse> {
   const seen = [...selection.titles, ...exclude];
-  const picks = withoutRepeats(await pickWithOpenAi(selection, exclude, filters), seen);
+  const picks = withoutRepeats(await pickWithOpenAi(selection, exclude, feedback, filters), seen);
 
   if (hasTmdbKey()) {
     const enriched = await Promise.all(picks.map((pick) => orNull(enrichFromTmdb(pick))));
@@ -83,16 +87,19 @@ function listGenres(genres: readonly Genre[]): string {
 async function recommendWithTmdb(
   selection: TasteSelection,
   exclude: readonly TitleRef[],
+  feedback: Feedback,
   filters: Filters,
 ): Promise<RecommendResponse> {
   const seen = [...selection.titles, ...exclude];
-  const page = 1 + Math.floor(exclude.length / BATCH_SIZE);
-  const seeds = (await Promise.all(selection.titles.map(findOnTmdb))).filter((match) => match !== null);
+  // Recent saves count as extra picks, so the suggestions follow what the viewer responds to.
+  const liked = [...selection.titles, ...feedback.saved.slice(-RECENT_SAVES)];
+  const seeds = (await Promise.all(liked.map(findOnTmdb))).filter((match) => match !== null);
 
   const related = await Promise.all(
-    seeds.map(async (seed) =>
-      ((await orNull(getRelated(seed, Math.ceil(page / 2)))) ?? []).map((match) => ({ match, because: seed.title })),
-    ),
+    seeds.map(async (seed) => {
+      const pages = await Promise.all([1, 2].map((page) => orNull(getRelated(seed, page))));
+      return pages.flatMap((matches) => matches ?? []).map((match) => ({ match, because: seed.title }));
+    }),
   );
   // Interleave, so each pick contributes rather than the first one dominating.
   const longest = Math.max(0, ...related.map((list) => list.length));
@@ -105,10 +112,14 @@ async function recommendWithTmdb(
   }
 
   const genres = filters.genres.length > 0 ? filters.genres : selection.moods.flatMap((id) => getMood(id).genres);
-  const [movies, shows] = await Promise.all([
-    filters.format === "tv" ? [] : discover("movie", genres, page),
-    filters.format === "movie" ? [] : discover("tv", genres, page),
-  ]);
+  // Results are cached, so start from the top each time and look far enough down to get past what's been seen.
+  const pageCount = Math.min(MAX_DISCOVER_PAGES, 1 + Math.ceil(exclude.length / BATCH_SIZE));
+  const discoverAll = async (type: MediaType) => {
+    if (filters.format !== "all" && filters.format !== type) return [];
+    const pages = Array.from({ length: pageCount }, (_, index) => discover(type, genres, filters, index + 1));
+    return (await Promise.all(pages)).flat();
+  };
+  const [movies, shows] = await Promise.all([discoverAll("movie"), discoverAll("tv")]);
   const discovered: typeof candidates = [];
   for (let index = 0; index < Math.max(movies.length, shows.length); index++) {
     for (const match of [movies[index], shows[index]]) {
@@ -117,9 +128,14 @@ async function recommendWithTmdb(
   }
 
   const matchesFormat = ({ match }: { match: TmdbMatch }) => filters.format === "all" || match.type === filters.format;
-  // With moods selected, reserve part of the batch for them.
-  const relatedShare = selection.moods.length > 0 ? 8 : BATCH_SIZE;
-  const wanted = candidates.filter(matchesFormat);
+  // Only discovery knows about moods, genres and services, so reserve part of the batch for it when those matter.
+  const needsDiscovery =
+    selection.moods.length > 0 ||
+    filters.genres.length > 0 ||
+    filters.platforms.length > 0 ||
+    filters.availability !== "all";
+  const relatedShare = needsDiscovery ? BATCH_SIZE / 2 : BATCH_SIZE;
+  const wanted = candidates.filter((candidate) => matchesFormat(candidate) && !includesTitle(seen, candidate.match));
   const ordered = [...wanted.slice(0, relatedShare), ...discovered, ...wanted.slice(relatedShare)];
   const reasons = new Map(ordered.map(({ match, because }) => [match.id, because] as const).reverse());
   const chosen = withoutRepeats(ordered.map(({ match }) => match), seen).slice(0, BATCH_SIZE);
@@ -142,18 +158,19 @@ async function recommendWithTmdb(
 export async function getRecommendations(
   selection: TasteSelection,
   exclude: readonly TitleRef[],
+  feedback: Feedback,
   filters: Filters,
 ): Promise<RecommendResponse> {
   if (hasOpenAiKey()) {
     try {
-      return await recommendWithAi(selection, exclude, filters);
+      return await recommendWithAi(selection, exclude, feedback, filters);
     } catch (error) {
       logFailure("OpenAI", error);
     }
   }
   if (hasTmdbKey()) {
     try {
-      return await recommendWithTmdb(selection, exclude, filters);
+      return await recommendWithTmdb(selection, exclude, feedback, filters);
     } catch (error) {
       logFailure("TMDB", error);
     }

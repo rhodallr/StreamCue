@@ -2,7 +2,7 @@
 
 Pick a few films and series you love, add a mood, and get recommendations across your streaming services.
 
-Built with Next.js (App Router), TypeScript, Tailwind CSS, OpenAI and TMDB. Both API keys are optional: without them the app runs on built-in sample data.
+Built with Next.js (App Router), TypeScript, Tailwind CSS, OpenAI and TMDB. The API keys are optional: without them the app runs on built-in sample data.
 
 ## Run it locally
 
@@ -30,6 +30,7 @@ Open http://localhost:3000.
 | --- | --- | --- |
 | `OPENAI_API_KEY` | AI picks and "why you'll like this" lines | [OpenAI dashboard](https://platform.openai.com/api-keys) |
 | `TMDB_API_KEY` | Posters, ratings and streaming availability | [TMDB settings](https://www.themoviedb.org/settings/api) (API key or read access token) |
+| `OMDB_API_KEY` | IMDb and Rotten Tomatoes scores | [OMDb](https://www.omdbapi.com/apikey.aspx) (free, 1,000 lookups a day) |
 | `NEXT_PUBLIC_REGION` | Availability and currency, `GB` by default | Two-letter country code, such as `US` |
 | `OPENAI_MODEL` | Optional model override, `gpt-6.1-terra` by default | [OpenAI models](https://developers.openai.com/api/docs/models) |
 
@@ -37,10 +38,12 @@ What you get with each combination:
 
 | Keys set | Picks | Posters and availability |
 | --- | --- | --- |
-| Both | OpenAI | TMDB |
+| OpenAI and TMDB | OpenAI | TMDB |
 | TMDB only | TMDB's related titles and top-rated lists | TMDB |
 | OpenAI only | OpenAI | Sample data where a title is known, otherwise blank |
 | Neither | Built-in samples | Sample data |
+
+`OMDB_API_KEY` works alongside any of these. Without it, cards show the TMDB score and link to IMDb and Rotten Tomatoes. OMDb rarely has Rotten Tomatoes scores for TV series, so those show a link instead.
 
 Title search uses TMDB, with a list of its most popular titles to complete unfinished names, and Wikipedia to catch typos. Without a TMDB key it uses Wikipedia alone, so it still finds well-known titles, just without posters.
 
@@ -64,7 +67,7 @@ git push -u origin main
 ## Deploy to Vercel
 
 1. Go to https://vercel.com/new and import the repository. Vercel detects Next.js, so leave the build settings alone.
-2. Open **Environment Variables** and add `OPENAI_API_KEY`, `TMDB_API_KEY` and `NEXT_PUBLIC_REGION`.
+2. Open **Environment Variables** and add `OPENAI_API_KEY`, `TMDB_API_KEY`, `OMDB_API_KEY` and `NEXT_PUBLIC_REGION`.
 3. Select **Deploy**.
 
 To change a variable later, edit it under the project's **Settings → Environment Variables**, then redeploy. `NEXT_PUBLIC_REGION` is built into the app, so it only changes on a new deployment.
@@ -73,6 +76,8 @@ To change a variable later, edit it under the project's **Settings → Environme
 
 - **Protect your OpenAI bill.** `/api/recommend` is public and each uncached request costs money. Set a spending limit in OpenAI and add a rate-limit rule for that path in Vercel Firewall.
 - **Prices are estimates.** TMDB says where a title can be rented or bought, but not for how much. The app uses one typical rental and one typical purchase price per country, set in `lib/region.ts`.
+- **Ratings are for non-commercial use.** OMDb licenses its data under CC BY-NC 4.0, so you would need another source for ads or paid plans.
+- **Lists live in the browser.** Saved and seen titles are kept in `localStorage`, so they do not follow someone to another device.
 - **Hulu is a US service.** With `NEXT_PUBLIC_REGION=GB` its filter will usually match nothing.
 - **Keep the footer credits.** TMDB and JustWatch require them. TMDB's free API is for non-commercial use, so check its terms before you charge for the app or run ads.
 
@@ -80,6 +85,7 @@ To change a variable later, edit it under the project's **Settings → Environme
 
 ```
 app/                  Pages, layout and API routes
+  api/ratings/        GET: IMDb and Rotten Tomatoes scores for one title
   api/recommend/      POST: returns a batch of recommendations
   api/search/         GET: title search for the home page
 components/           Interface components
@@ -87,10 +93,11 @@ lib/
   recommend.ts        Chooses between OpenAI, TMDB and samples
   recommend-local.ts  Ranking and search for the sample data
   search.ts           Title search across TMDB, Wikipedia and samples
-  openai.ts, tmdb.ts, wikipedia.ts
+  openai.ts, tmdb.ts, omdb.ts, wikipedia.ts
                       API clients (server only)
   mock-data.ts        Sample titles
   constants.ts        Platforms, genres, moods and limits
+  library.ts          Saved and seen titles, kept in the browser
   region.ts           Countries, currencies and typical prices
   query.ts            Reads and writes picks and filters in the URL
 types/                Shared types

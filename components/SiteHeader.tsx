@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { ListLink } from "@/components/ListLink";
 
 export function SiteHeader() {
   return (
     <div className="border-b border-line/70">
-      <div className="mx-auto flex h-14 max-w-7xl items-center px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         <Link href="/" className="flex items-center gap-2.5 text-lg font-bold tracking-tight">
           {/* The dot in the corner is a film cue mark: the projectionist's signal that the next reel is coming. */}
           <svg viewBox="0 0 28 22" className="h-5" aria-hidden="true">
@@ -12,6 +13,7 @@ export function SiteHeader() {
           </svg>
           StreamCue
         </Link>
+        <ListLink />
       </div>
     </div>
   );

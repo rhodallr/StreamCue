@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { TasteSelection } from "@/types";
+import type { Feedback, TasteSelection } from "@/types";
+import { BATCH_SIZE } from "@/lib/constants";
 import { DEFAULT_FILTERS } from "@/lib/query";
 import { getRecommendations } from "@/lib/recommend";
 import { includesTitle } from "@/lib/titles";
@@ -9,6 +10,8 @@ const selection: TasteSelection = {
   moods: ["mind-bending"],
   vibe: "",
 };
+
+const NO_FEEDBACK: Feedback = { saved: [], passed: [] };
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -47,10 +50,19 @@ function tmdbResponse(url: URL): Response {
     const title = { 2: "Memento", 3: "Tenet" }[id] ?? `Title ${id}`;
     return json({
       ...listItem(id, title, 2000), overview: "Plot.", genres: [{ id: 53 }], vote_average: 8.18, vote_count: 10,
-      "watch/providers": providers,
+      "watch/providers": providers, imdb_id: `tt000000${id}`,
     });
   }
   if (path.endsWith("/recommendations")) return json({ results: [listItem(1, "Inception", 2010), listItem(2, "Memento", 2000)] });
+  if (path.startsWith("/watch/providers/")) {
+    return json({
+      results: [
+        { provider_id: 8, provider_name: "Netflix" },
+        { provider_id: 1825, provider_name: "HBO Max Amazon Channel" },
+        { provider_id: 1899, provider_name: "HBO Max" },
+      ],
+    });
+  }
   if (path === "/discover/movie") return json({ results: [listItem(3, "Tenet", 2020)] });
   if (path === "/discover/tv") return json({ results: [] });
   return json({}, 404);
@@ -93,7 +105,7 @@ describe("without API keys", () => {
   it("serves distinct batches from the samples until they run out", async () => {
     const seen = [...selection.titles];
     for (let batch = 0; batch < 10; batch++) {
-      const { recommendations, metadata } = await getRecommendations(selection, seen, DEFAULT_FILTERS);
+      const { recommendations, metadata } = await getRecommendations(selection, seen, NO_FEEDBACK, DEFAULT_FILTERS);
       expect(metadata).toBe("sample");
       for (const item of recommendations) {
         expect(includesTitle(seen, item)).toBe(false);
@@ -106,7 +118,7 @@ describe("without API keys", () => {
   });
 
   it("puts titles that fit the filters first", async () => {
-    const { recommendations } = await getRecommendations(selection, [], { ...DEFAULT_FILTERS, genres: ["Documentary"] });
+    const { recommendations } = await getRecommendations(selection, [], NO_FEEDBACK, { ...DEFAULT_FILTERS, genres: ["Documentary"] });
     expect(recommendations.slice(0, 3).every((item) => item.genres.includes("Documentary"))).toBe(true);
   });
 });
@@ -128,11 +140,11 @@ describe("with both keys", () => {
       ]);
     });
 
-    const result = await getRecommendations(selection, [], DEFAULT_FILTERS);
+    const result = await getRecommendations(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
     expect(result).toMatchObject({ picks: "openai", metadata: "tmdb" });
     expect(result.recommendations).toHaveLength(1);
     expect(result.recommendations[0]).toMatchObject({
-      title: "Memento", rating: 8.2, genres: ["Thriller"], reason: "Because you like puzzles.",
+      title: "Memento", imdbId: "tt0000002", rating: 8.2, genres: ["Thriller"], reason: "Because you like puzzles.",
       posterUrl: "https://image.tmdb.org/t/p/w500/2.jpg",
       watchUrl: "https://www.themoviedb.org/movie/1/watch?locale=GB",
     });
@@ -147,7 +159,7 @@ describe("with both keys", () => {
 
   it("falls back to TMDB suggestions when OpenAI fails", async () => {
     stubNetwork(() => json({ error: { message: "quota" } }, 429));
-    const result = await getRecommendations(selection, [], DEFAULT_FILTERS);
+    const result = await getRecommendations(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
     expect(result.picks).toBe("tmdb");
     expect(result.recommendations.map((item) => item.title)).toEqual(["Memento", "Tenet"]);
     expect(result.recommendations[0]?.reason).toBe("Viewers who liked Inception also rate this thriller film.");
@@ -155,8 +167,38 @@ describe("with both keys", () => {
 
   it("falls back to the samples when everything fails", async () => {
     vi.stubGlobal("fetch", async () => json({}, 500));
-    const result = await getRecommendations(selection, [], DEFAULT_FILTERS);
+    const result = await getRecommendations(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
     expect(result).toMatchObject({ picks: "sample", metadata: "sample" });
-    expect(result.recommendations).toHaveLength(12);
+    expect(result.recommendations).toHaveLength(BATCH_SIZE);
+  });
+});
+
+describe("with a TMDB key only", () => {
+  let requests: URL[] = [];
+
+  beforeEach(() => {
+    vi.stubEnv("TMDB_API_KEY", "test-key");
+    requests = [];
+    vi.stubGlobal("fetch", async (input: string | URL) => {
+      const url = new URL(input);
+      requests.push(url);
+      return tmdbResponse(url);
+    });
+  });
+
+  it("asks TMDB for titles on the chosen service, leaving out paid add-on channels", async () => {
+    await getRecommendations(selection, [], NO_FEEDBACK, {
+      ...DEFAULT_FILTERS, format: "movie", platforms: ["max"], availability: "included",
+    });
+    const discover = requests.filter((url) => url.pathname.includes("/discover/"));
+    expect(discover).toHaveLength(1);
+    expect(Object.fromEntries(discover[0]!.searchParams)).toMatchObject({
+      watch_region: "GB", with_watch_providers: "1899", with_watch_monetization_types: "flatrate|free|ads",
+    });
+  });
+
+  it("follows what was saved from earlier batches", async () => {
+    await getRecommendations(selection, [], { saved: [{ title: "Tenet", year: 2020, type: "movie" }], passed: [] }, DEFAULT_FILTERS);
+    expect(requests.some((url) => url.pathname.endsWith("/movie/3/recommendations"))).toBe(true);
   });
 });

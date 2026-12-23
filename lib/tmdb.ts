@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Genre, MediaType, Offer, OfferType, PlatformId, TitleDetails, TitleRef, TitleSummary } from "@/types";
+import type { Filters, Genre, MediaType, Offer, OfferType, PlatformId, TitleDetails, TitleRef, TitleSummary } from "@/types";
 import { REGION } from "@/lib/region";
 import { isSameTitle } from "@/lib/titles";
 
@@ -45,7 +45,8 @@ interface TmdbProvider {
 type TmdbOfferKind = "flatrate" | "free" | "ads" | "rent" | "buy";
 
 interface TmdbDetails extends TmdbListItem {
-  overview?: string;
+  imdb_id?: string | null;
+  external_ids?: { imdb_id?: string | null };
   genres?: { id: number }[];
   vote_average?: number;
   "watch/providers"?: {
@@ -139,6 +140,9 @@ const PLATFORM_PATTERNS: readonly [RegExp, PlatformId][] = [
   [/^itvx/i, "itvx"],
 ];
 
+/** Add-on channels need a second subscription, so they'd be misleading as "included". */
+const ADD_ON_CHANNEL = /\bchannel$/i;
+
 const OFFER_KINDS: readonly [TmdbOfferKind, OfferType][] = [
   ["flatrate", "subscription"],
   ["free", "free"],
@@ -152,9 +156,8 @@ function toOffers(details: TmdbDetails): Offer[] {
   const offers: Offer[] = [];
   for (const [kind, type] of OFFER_KINDS) {
     for (const { provider_name: providerName } of region?.[kind] ?? []) {
-      // Add-on channels need a second subscription, so they'd be misleading as "included".
-      if (/\bchannel$/i.test(providerName)) continue;
-      const platform = PLATFORM_PATTERNS.find(([pattern]) => pattern.test(providerName))?.[1] ?? null;
+      if (ADD_ON_CHANNEL.test(providerName)) continue;
+      const platform = findPlatform(providerName);
       const isDuplicate = offers.some(
         (offer) => offer.type === type && (platform ? offer.platform === platform : offer.providerName === providerName),
       );
@@ -180,7 +183,7 @@ function toGenres(details: TmdbDetails, type: MediaType): Genre[] {
 export async function getTmdbDetails(match: Pick<TmdbMatch, "tmdbId" | "type">): Promise<TitleDetails | null> {
   const details = await tmdb<TmdbDetails>(
     `/${match.type}/${match.tmdbId}`,
-    { append_to_response: "watch/providers" },
+    { append_to_response: "watch/providers,external_ids" },
     6 * HOUR,
   );
   const summary = toMatch(details, match.type);
@@ -188,7 +191,7 @@ export async function getTmdbDetails(match: Pick<TmdbMatch, "tmdbId" | "type">):
   const { id, title, year, type, posterUrl } = summary;
   return {
     id, title, year, type, posterUrl,
-    overview: details.overview ?? "",
+    imdbId: details.imdb_id || details.external_ids?.imdb_id || null,
     genres: toGenres(details, type),
     rating: details.vote_count && details.vote_average ? Math.round(details.vote_average * 10) / 10 : null,
     offers: toOffers(details),
@@ -201,18 +204,55 @@ export async function getRelated(match: TmdbMatch, page: number): Promise<TmdbMa
   return toMatches(list, match.type);
 }
 
-export async function discover(type: MediaType, genres: readonly Genre[], page: number): Promise<TmdbMatch[]> {
-  const ids = genres.flatMap((genre) => GENRE_IDS[type][genre] ?? []);
+const MONETIZATION: Record<Filters["availability"], string | null> = {
+  all: null,
+  included: "flatrate|free|ads",
+  paid: "rent|buy",
+};
+
+function findPlatform(providerName: string): PlatformId | null {
+  if (ADD_ON_CHANNEL.test(providerName)) return null;
+  return PLATFORM_PATTERNS.find(([pattern]) => pattern.test(providerName))?.[1] ?? null;
+}
+
+/** TMDB filters by its own provider ids, which differ between countries. */
+async function getProviderIds(type: MediaType, platforms: readonly PlatformId[]): Promise<number[]> {
+  const list = await tmdb<{ results?: { provider_id: number; provider_name: string }[] }>(
+    `/watch/providers/${type}`,
+    { watch_region: REGION.code },
+    WEEK,
+  );
+  return (list.results ?? []).flatMap(({ provider_id, provider_name }) => {
+    const platform = findPlatform(provider_name);
+    return platform && platforms.includes(platform) ? [provider_id] : [];
+  });
+}
+
+export async function discover(
+  type: MediaType,
+  genres: readonly Genre[],
+  { platforms, availability }: Pick<Filters, "platforms" | "availability">,
+  page: number,
+): Promise<TmdbMatch[]> {
+  const genreIds = genres.flatMap((genre) => GENRE_IDS[type][genre] ?? []);
   // Asking for a genre TMDB doesn't have for this format shouldn't return everything.
-  if (genres.length > 0 && ids.length === 0) return [];
+  if (genres.length > 0 && genreIds.length === 0) return [];
+
+  const providerIds = platforms.length > 0 ? await getProviderIds(type, platforms) : [];
+  if (platforms.length > 0 && providerIds.length === 0) return [];
+
+  const monetization = MONETIZATION[availability];
   const list = await tmdb<TmdbList>(
     `/discover/${type}`,
     {
       sort_by: "vote_average.desc",
-      "vote_count.gte": "1500",
+      "vote_count.gte": type === "movie" ? "1000" : "300",
       include_adult: "false",
       page: String(page),
-      ...(ids.length > 0 && { with_genres: [...new Set(ids)].join("|") }),
+      ...(genreIds.length > 0 && { with_genres: [...new Set(genreIds)].join("|") }),
+      ...(providerIds.length > 0 && { with_watch_providers: providerIds.join("|") }),
+      ...(monetization && { with_watch_monetization_types: monetization }),
+      ...((providerIds.length > 0 || monetization) && { watch_region: REGION.code }),
     },
     DAY,
   );

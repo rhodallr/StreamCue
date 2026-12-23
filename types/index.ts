@@ -67,9 +67,10 @@ export interface TitleSummary extends TitleRef {
 }
 
 export interface TitleDetails extends TitleSummary {
-  overview: string;
+  /** Used to look up IMDb and Rotten Tomatoes scores. */
+  imdbId: string | null;
   genres: Genre[];
-  /** Out of 10. */
+  /** TMDB's viewer score out of 10. */
   rating: number | null;
   offers: Offer[];
   /** Page listing where to watch, when known. */
@@ -78,6 +79,22 @@ export interface TitleDetails extends TitleSummary {
 
 export interface Recommendation extends TitleDetails {
   reason: string;
+}
+
+export interface CriticRatings {
+  /** Out of 10. */
+  imdb: number | null;
+  /** Tomatometer percentage. */
+  rottenTomatoes: number | null;
+}
+
+/** What someone did with a recommendation. */
+export type Decision = "saved" | "passed" | "watched";
+
+/** Reactions to earlier recommendations, used to steer the next batch. */
+export interface Feedback {
+  saved: TitleRef[];
+  passed: TitleRef[];
 }
 
 export interface TasteSelection {

@@ -1,16 +1,18 @@
-import type { Recommendation, RecommendResponse, TitleRef } from "@/types";
+import type { Decision, Recommendation, RecommendResponse, TitleRef } from "@/types";
 
-/** What a results page has loaded so far. */
+/** What a results page has loaded so far, and what's been done with it. */
 export interface ResultsSnapshot {
   items: Recommendation[];
   /** Everything shown for this selection, including batches since replaced. */
-  seen: TitleRef[];
+  shown: TitleRef[];
+  /** By recommendation id. */
+  decisions: Record<string, Decision>;
   picks: RecommendResponse["picks"];
   metadata: RecommendResponse["metadata"];
   exhausted: boolean;
 }
 
-const PREFIX = "streamcue:v1:";
+const PREFIX = "streamcue:v2:";
 
 /** Reloading or returning to a results page shouldn't pay for a new set of recommendations. */
 export function readSnapshot(key: string): ResultsSnapshot | null {
