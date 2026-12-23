@@ -11,16 +11,17 @@ import { typeLabel } from "@/lib/titles";
 
 const OPENAI_MODEL = "gpt-6.1-terra";
 /**
- * Free models with strict structured output, tried in order. Both hosts keep no prompts and don't train
- * on them. Chosen in December 2026 for speed: most other free models take over 30 seconds a batch.
+ * In December 2026 this was the only free model with strict structured output whose host neither trains
+ * on prompts nor keeps them. The free version of a model can have looser terms than the paid one, so check
+ * the policy of the free version itself before switching. It's slow, so nobody should wait for it alone.
  */
-const OPENROUTER_MODELS = ["prime-intellect/intellect-4:free", "particle-ai/particle-1:free"];
-/** Past this, picks without AI are better than more waiting. */
-const TIMEOUT_MS = 25_000;
+const OPENROUTER_MODEL = "z-ai/glm-5.3:free";
+/** Leaves time for the TMDB lookups within a 60 second request. */
+const TIMEOUT_MS = 45_000;
 /** How long to leave the AI alone after it turns us away without saying when to come back. */
 const DEFAULT_PAUSE_MS = 60_000;
-/** A few spares, since some suggestions may not be found on TMDB. */
-const REQUEST_COUNT = BATCH_SIZE + 4;
+/** Half a batch, because every extra title is a longer wait. TMDB fills the rest. */
+const REQUEST_COUNT = BATCH_SIZE / 2;
 
 /** Keeps the prompt affordable; repeats beyond this are dropped afterwards. */
 const MAX_LISTED = 400;
@@ -159,16 +160,13 @@ function pauseIfLimited(error: unknown): void {
 
 async function askOpenRouter<T>(apiKey: string, instructions: string, input: string, schema: z.ZodType<T>, name: string): Promise<T> {
   const client = new OpenAI({ apiKey, baseURL: "https://openrouter.ai/api/v1", timeout: TIMEOUT_MS, maxRetries: 0 });
-  const chosen = process.env.OPENROUTER_MODEL?.trim();
-  const [model = "", ...fallbacks] = chosen ? [chosen] : OPENROUTER_MODELS;
   // OpenRouter's own settings, which the OpenAI types don't know about.
   const routing = {
-    ...(fallbacks.length > 0 && { models: [model, ...fallbacks] }),
     provider: { data_collection: "deny", require_parameters: true },
     reasoning: { effort: "low" },
   };
   const completion = await client.chat.completions.parse({
-    model,
+    model: process.env.OPENROUTER_MODEL?.trim() || OPENROUTER_MODEL,
     messages: [
       { role: "system", content: instructions },
       { role: "user", content: input },

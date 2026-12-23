@@ -220,6 +220,14 @@ describe("with an OpenRouter key", () => {
     expect(JSON.stringify(requests[0])).not.toContain("Priyanka");
   });
 
+  it("gives only AI picks when asked for them alone, and none when the AI fails", async () => {
+    respond = () => json({ error: { code: 404, message: "No endpoints found matching your data policy" } }, 404);
+    const { recommendWithAi } = await import("@/lib/recommend");
+    const { getAiStatus } = await import("@/lib/ai");
+    expect((await recommendWithAi(selection, [], NO_FEEDBACK, DEFAULT_FILTERS)).recommendations).toEqual([]);
+    expect(getAiStatus()).toBe("openrouter: error-404-privacy");
+  });
+
   it("carries on without AI once the daily limit is used up", async () => {
     respond = () => json({ error: { code: 429, message: "Rate limit exceeded", metadata: { headers: { "X-RateLimit-Reset": String(Date.now() + 3_600_000) } } } }, 429);
     const { getRecommendations: recommend } = await import("@/lib/recommend");

@@ -65,33 +65,29 @@ export async function enrich(pick: AiPick): Promise<Recommendation | null> {
   return hasTmdbKey() ? orNull(enrichFromTmdb(pick)) : enrichFromSamples(pick);
 }
 
-async function recommendWithAi(
+/** Only the AI's own picks, which can be fewer than a batch, or none when it isn't available. */
+export async function recommendWithAi(
   selection: TasteSelection,
   exclude: readonly TitleRef[],
   feedback: Feedback,
   filters: Filters,
-  people: readonly GroupPerson[],
+  people: readonly GroupPerson[] = [],
 ): Promise<RecommendResponse> {
+  const metadata = hasTmdbKey() ? "tmdb" : "sample";
+  if (!isAiAvailable()) return { recommendations: [], picks: "ai", metadata };
   const seen = [...selection.titles, ...exclude];
-  const picks = withoutRepeats(await pickWithAi(selection, exclude, feedback, filters, people), seen);
-
-  if (hasTmdbKey()) {
-    const enriched = await Promise.all(picks.map((pick) => orNull(enrichFromTmdb(pick))));
-    // The AI can only guess where a title streams, so check, and make up the difference without it.
-    const found = withoutRepeats(enriched.filter((item) => item !== null), seen)
-      .filter((item) => matchesFilters(item, filters))
+  try {
+    const picks = withoutRepeats(await pickWithAi(selection, exclude, feedback, filters, people), seen);
+    const enriched = (await Promise.all(picks.map(enrich))).filter((item) => item !== null);
+    // The AI can only guess where a title streams, so check. Samples don't know either.
+    const recommendations = withoutRepeats(enriched, seen)
+      .filter((item) => metadata === "sample" || matchesFilters(item, filters))
       .slice(0, BATCH_SIZE);
-    const extra =
-      found.length < BATCH_SIZE
-        ? ((await orNull(recommendFromTmdb(selection, [...exclude, ...found], feedback, filters))) ?? [])
-        : [];
-    return { recommendations: [...found, ...extra].slice(0, BATCH_SIZE), picks: "ai", metadata: "tmdb" };
+    return { recommendations, picks: "ai", metadata };
+  } catch (error) {
+    logFailure("AI", error);
+    return { recommendations: [], picks: "ai", metadata };
   }
-  return {
-    recommendations: picks.slice(0, BATCH_SIZE).map(enrichFromSamples),
-    picks: "ai",
-    metadata: "sample",
-  };
 }
 
 export async function recommendWithoutAi(
@@ -112,7 +108,7 @@ export async function recommendWithoutAi(
 }
 
 /**
- * Tries the best available source first and falls back, so the page always has something to show.
+ * A full batch in one go: the AI's picks first, then others to make up the number.
  * `people` is only given when a group is choosing together.
  */
 export async function getRecommendations(
@@ -122,12 +118,9 @@ export async function getRecommendations(
   filters: Filters,
   people: readonly GroupPerson[] = [],
 ): Promise<RecommendResponse> {
-  if (isAiAvailable()) {
-    try {
-      return await recommendWithAi(selection, exclude, feedback, filters, people);
-    } catch (error) {
-      logFailure("AI", error);
-    }
-  }
-  return recommendWithoutAi(selection, exclude, feedback, filters);
+  const { recommendations: found, metadata } = await recommendWithAi(selection, exclude, feedback, filters, people);
+  if (found.length >= BATCH_SIZE) return { recommendations: found, picks: "ai", metadata };
+  const extra = await recommendWithoutAi(selection, [...exclude, ...found], feedback, filters);
+  if (found.length === 0) return extra;
+  return { recommendations: [...found, ...extra.recommendations].slice(0, BATCH_SIZE), picks: "ai", metadata };
 }

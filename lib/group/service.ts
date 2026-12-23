@@ -9,7 +9,7 @@ import { findBridgePick } from "@/lib/group/bridge";
 import { createCode, MAX_MEMBERS, MIN_MEMBERS } from "@/lib/group/constants";
 import { getGroupStore, type GroupStore } from "@/lib/group/store";
 import { mergeTastes } from "@/lib/group/taste";
-import { getRecommendations } from "@/lib/recommend";
+import { getRecommendations, recommendWithoutAi } from "@/lib/recommend";
 
 /** Longer than a request can run, so slow work isn't mistaken for work that died. */
 const ABANDONED_MS = 75_000;
@@ -229,7 +229,12 @@ async function chooseDeck({ members, filters, history }: Group): Promise<Recomme
   const startedAt = Date.now();
   for (let batch = 0; batch < MAX_BATCHES && deck.length < BATCH_SIZE; batch++) {
     if (batch > 0 && Date.now() - startedAt > DECK_BUDGET_MS) break;
-    const { recommendations } = await getRecommendations(selection, exclude.slice(-MAX_EXCLUDED), feedback, filters, people);
+    const excluded = exclude.slice(-MAX_EXCLUDED);
+    // One slow AI answer per round is enough.
+    const { recommendations } =
+      batch === 0
+        ? await getRecommendations(selection, excluded, feedback, filters, people)
+        : await recommendWithoutAi(selection, excluded, feedback, filters);
     if (recommendations.length === 0) break;
     exclude.push(...recommendations.map(toRef));
     deck.push(...recommendations.filter((item) => matchesFilters(item, filters)));

@@ -3,7 +3,7 @@
 import { ArrowLeft, LayoutGrid, LoaderCircle, RefreshCw, SlidersHorizontal, SquareStack, Users } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Decision, Feedback, Filters, Recommendation, RecommendResponse, TasteSelection, TitleRef } from "@/types";
 import { FilterPanel } from "@/components/FilterPanel";
 import { RecommendationCard } from "@/components/RecommendationCard";
@@ -25,6 +25,8 @@ import { includesTitle } from "@/lib/titles";
 
 type View = "swipe" | "grid";
 
+/** AI picks go behind this many cards, so nothing changes under someone's thumb. */
+const CARDS_BEFORE_AI = 3;
 const URL_SYNC_MS = 250;
 /** Fetch the next batch while there are still a few cards to look at. */
 const LOW_DECK = 5;
@@ -49,12 +51,12 @@ async function requestBatch(
   filters: Filters,
   exclude: readonly TitleRef[],
   feedback: Feedback,
-  signal?: AbortSignal,
+  { source = "quick", signal }: { source?: "quick" | "ai"; signal?: AbortSignal } = {},
 ): Promise<RecommendResponse> {
   const response = await fetch("/api/recommend", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ ...selection, ...feedback, filters, exclude: exclude.slice(-MAX_EXCLUDED).map(toRef) }),
+    body: JSON.stringify({ ...selection, ...feedback, filters, source, exclude: exclude.slice(-MAX_EXCLUDED).map(toRef) }),
     signal,
   });
   if (!response.ok) throw new Error(`Recommendations responded ${response.status}`);
@@ -67,17 +69,33 @@ function addBatch(
   replace: boolean,
 ): ResultsSnapshot {
   const isFinished = recommendations.length === 0;
+  // AI picks may have arrived since this batch was asked for.
+  const fresh = recommendations.filter((item) => !includesTitle(current?.shown ?? [], item));
   return {
     // Decided cards stay, so they can still be undone.
     items: [
       ...(current?.items ?? []).filter((item) => !replace || isFinished || current?.decisions[item.id]),
-      ...recommendations,
+      ...fresh,
     ],
-    shown: [...(current?.shown ?? []), ...recommendations.map(toRef)],
+    shown: [...(current?.shown ?? []), ...fresh.map(toRef)],
     decisions: current?.decisions ?? {},
     picks: isFinished && current ? current.picks : picks,
     metadata: isFinished && current ? current.metadata : metadata,
     exhausted: isFinished,
+  };
+}
+
+/** Slips AI picks in near the front of the deck, or at the end of the grid, where cards must not jump. */
+function addAiPicks(current: ResultsSnapshot, recommendations: readonly Recommendation[], view: View): ResultsSnapshot {
+  const known = [...current.shown, ...alreadyDecided()];
+  const fresh = recommendations.filter((item) => !includesTitle(known, item));
+  const undecided = current.items.filter((item) => !current.decisions[item.id]);
+  const next = view === "swipe" ? undecided[CARDS_BEFORE_AI] : undefined;
+  const position = next ? current.items.indexOf(next) : current.items.length;
+  return {
+    ...current,
+    items: [...current.items.slice(0, position), ...fresh, ...current.items.slice(position)],
+    shown: [...current.shown, ...fresh.map(toRef)],
   };
 }
 
@@ -154,6 +172,28 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
   const empty = isEmptySelection(selection);
   const selectionKey = serializeSelection(selection).toString();
 
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
+  /** Adds to what's already on screen. If the AI is busy or used up, nobody needs to know. */
+  async function loadAiPicks(after: ResultsSnapshot, signal?: AbortSignal) {
+    try {
+      const { recommendations } = await requestBatch(
+        selection,
+        filters,
+        [...alreadyDecided(), ...after.shown],
+        collectFeedback(after),
+        { source: "ai", signal },
+      );
+      if (signal?.aborted || recommendations.length === 0) return;
+      setSnapshot((current) => current && addAiPicks(current, recommendations, viewRef.current));
+    } catch {
+      // The other picks are enough.
+    }
+  }
+
   useEffect(() => {
     if (empty) return;
     const controller = new AbortController();
@@ -169,12 +209,13 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
               filters,
               alreadyDecided(),
               { saved: [], passed: [] },
-              controller.signal,
+              { signal: controller.signal },
             ),
             true,
           );
         if (controller.signal.aborted) return;
         setSnapshot(loaded);
+        if (!stored) void loadAiPicks(loaded, controller.signal);
       } catch {
         if (controller.signal.aborted) return;
         setFailed(true);
@@ -229,6 +270,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
       );
       // Merged into the latest state, because swiping carries on while this loads.
       setSnapshot((current) => addBatch(current, batch, replace));
+      if (batch.recommendations.length > 0) void loadAiPicks(addBatch(snapshot, batch, replace));
       const isFruitful = batch.recommendations.some((item) => matchesFilters(item, filters));
       setFruitlessLoads((count) => (isFruitful ? 0 : count + 1));
     } catch {

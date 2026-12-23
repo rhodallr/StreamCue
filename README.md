@@ -34,14 +34,14 @@ Open http://localhost:3000.
 | `OMDB_API_KEY` | IMDb and Rotten Tomatoes scores | [OMDb](https://www.omdbapi.com/apikey.aspx) (free, 1,000 lookups a day) |
 | `KV_REST_API_URL` and `KV_REST_API_TOKEN` | Swiping with friends | [Upstash for Redis](https://vercel.com/marketplace/upstash/upstash-kv) on Vercel (free plan), which sets both for you |
 | `NEXT_PUBLIC_REGION` | Availability and currency, `GB` by default | Two-letter country code, such as `US` |
-| `OPENROUTER_MODEL` | Optional, one model to use instead of the free ones in `lib/ai.ts` | [OpenRouter models](https://openrouter.ai/models) |
+| `OPENROUTER_MODEL` | Optional, a model to use instead of the free one in `lib/ai.ts` | [OpenRouter models](https://openrouter.ai/models) |
 | `OPENAI_MODEL` | Optional model override, `gpt-6.1-terra` by default | [OpenAI models](https://developers.openai.com/api/docs/models) |
 
 What you get with each combination:
 
 | Keys set | Picks | Posters and availability |
 | --- | --- | --- |
-| AI and TMDB | AI, topped up from TMDB | TMDB |
+| AI and TMDB | TMDB straight away, with AI picks added when they are ready | TMDB |
 | TMDB only | Matched to your taste with TMDB's data | TMDB |
 | AI only | AI | Sample data where a title is known, otherwise blank |
 | Neither | Built-in samples | Sample data |
@@ -80,7 +80,7 @@ To change a variable later, edit it under the project's **Settings → Environme
 ## Before you share it widely
 
 - **AI requests are limited.** `/api/recommend` is public and each batch uses one AI request, shared by everyone on the site. When the daily limit runs out, picks carry on without AI. If you use a paid key, set a spending limit and add a rate-limit rule for that path in Vercel Firewall.
-- **Free models come and go.** If AI picks stop, the `x-ai-status` header on `/api/recommend` responses says why. To switch, choose new ones at https://openrouter.ai/models and update `lib/ai.ts`. StreamCue only uses hosts that don't collect prompts, and never sends names.
+- **Free models come and go.** If AI picks stop, the `x-ai-status` header on `/api/recommend` responses with `"source": "ai"` says why. To switch, choose another at https://openrouter.ai/models and set `OPENROUTER_MODEL`. Requests are only sent to hosts that don't train on prompts, so a model without one won't answer. Names are never sent.
 - **Prices are estimates.** TMDB says where a title can be rented or bought, but not for how much. The app uses one typical rental and one typical purchase price per country, set in `lib/region.ts`.
 - **Ratings are for non-commercial use.** OMDb licenses its data under CC BY-NC 4.0, so you would need another source for ads or paid plans.
 - **Lists live in the browser.** Saved and seen titles are kept in `localStorage`, so they do not follow someone to another device.
