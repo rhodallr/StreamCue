@@ -1,18 +1,19 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Users } from "lucide-react";
 import Link from "next/link";
 import type { TasteSelection } from "@/types";
-import { isEmptySelection, resultsQuery } from "@/lib/query";
+import { isEmptySelection, resultsQuery, serializeSelection } from "@/lib/query";
 
 interface SelectionBarProps {
   selection: TasteSelection;
   onClear: () => void;
+  canSwipeTogether: boolean;
 }
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-export function SelectionBar({ selection, onClear }: SelectionBarProps) {
+export function SelectionBar({ selection, onClear, canSwipeTogether }: SelectionBarProps) {
   const empty = isEmptySelection(selection);
   const vibes = selection.moods.length + (selection.vibe.trim() ? 1 : 0);
   const summary = [
@@ -20,14 +21,14 @@ export function SelectionBar({ selection, onClear }: SelectionBarProps) {
     vibes > 0 && plural(vibes, "vibe"),
   ].filter(Boolean);
   const buttonClass =
-    "inline-flex shrink-0 items-center gap-2 rounded-lg px-4 py-3 font-semibold whitespace-nowrap transition-colors sm:px-5";
+    "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg px-4 py-3 max-sm:grow font-semibold whitespace-nowrap transition-colors sm:px-5";
 
   return (
     <section
       aria-label="Your selection"
-      className="sticky bottom-3 z-10 mt-12 flex items-center justify-between gap-3 rounded-2xl border border-line bg-raised/95 p-2.5 pl-4 shadow-2xl shadow-black/60 backdrop-blur sm:bottom-5 sm:pl-5"
+      className="sticky bottom-3 z-10 mt-12 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-2xl border border-line bg-raised/95 p-2.5 shadow-2xl shadow-black/60 backdrop-blur sm:bottom-5"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-4">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 px-1.5 sm:pl-2.5">
         <p role="status" className="text-sm font-medium sm:text-base">
           {empty ? "Pick a title or a vibe to start" : `${summary.join(", ")} selected`}
         </p>
@@ -37,16 +38,29 @@ export function SelectionBar({ selection, onClear }: SelectionBarProps) {
           </button>
         )}
       </div>
-      {empty ? (
-        <button type="button" disabled className={`${buttonClass} bg-line text-muted`}>
-          Get Recommendations
-        </button>
-      ) : (
-        <Link href={`/results?${resultsQuery(selection)}`} className={`${buttonClass} bg-cue text-cue-ink hover:bg-cue/85`}>
-          Get Recommendations
-          <ArrowRight className="size-4 max-sm:hidden" aria-hidden="true" />
-        </Link>
-      )}
+      <div className="flex gap-2 max-sm:w-full">
+        {canSwipeTogether && (
+          <Link
+            href={`/together?${serializeSelection(selection)}`}
+            className={`${buttonClass} border border-line bg-surface hover:border-muted/60 hover:bg-line`}
+          >
+            <Users className="size-4" aria-hidden="true" />
+            <span>
+              <span className="max-sm:sr-only">Swipe with</span> <span className="max-sm:capitalize">friends</span>
+            </span>
+          </Link>
+        )}
+        {empty ? (
+          <button type="button" disabled className={`${buttonClass} bg-line text-muted`}>
+            Get Recommendations
+          </button>
+        ) : (
+          <Link href={`/results?${resultsQuery(selection)}`} className={`${buttonClass} bg-cue text-cue-ink hover:bg-cue/85`}>
+            Get Recommendations
+            <ArrowRight className="size-4 max-sm:hidden" aria-hidden="true" />
+          </Link>
+        )}
+      </div>
     </section>
   );
 }
