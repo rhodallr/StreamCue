@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { Poster } from "@/components/Poster";
 import { WatchInfo } from "@/components/WatchInfo";
 import { clearWatched, removeSaved, useLibrary } from "@/lib/library";
-import { typeLabel } from "@/lib/titles";
+import { describeLength, typeLabel } from "@/lib/titles";
 
 export function SavedList() {
   const { saved, watched } = useLibrary();
@@ -25,6 +25,7 @@ export function SavedList() {
                 <div>
                   <h3 className="leading-tight font-semibold">{item.title}</h3>
                   <p className="text-sm text-muted">{[typeLabel(item.type), item.year].filter(Boolean).join(" · ")}</p>
+                  {describeLength(item) && <p className="text-xs text-muted">{describeLength(item)}</p>}
                 </div>
                 <WatchInfo item={item} availability="all" />
               </div>

@@ -25,7 +25,7 @@ const filters: Filters = {
 function titleWith(offers: Partial<Offer>[]): TitleDetails {
   return {
     id: "x", title: "X", year: 2020, type: "movie", posterUrl: null, imdbId: null, genres: ["Drama"],
-    rating: null, watchUrl: null,
+    rating: null, watchUrl: null, wikidataId: null, runtime: null, seasons: null, episodes: null,
     offers: offers.map((offer) => ({
       type: "subscription", platform: "netflix", providerName: "Netflix", estimatedPrice: null, ...offer,
     })),

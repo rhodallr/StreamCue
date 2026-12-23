@@ -69,6 +69,13 @@ export interface TitleSummary extends TitleRef {
 export interface TitleDetails extends TitleSummary {
   /** Used to look up IMDb and Rotten Tomatoes scores. */
   imdbId: string | null;
+  /** Used to find the title's Wikipedia article. */
+  wikidataId: string | null;
+  /** Whole running time in minutes. For series this covers every episode and is an estimate. */
+  runtime: number | null;
+  /** Null for films. */
+  seasons: number | null;
+  episodes: number | null;
   genres: Genre[];
   /** TMDB's viewer score out of 10. */
   rating: number | null;
@@ -86,6 +93,10 @@ export interface CriticRatings {
   imdb: number | null;
   /** Tomatometer percentage. */
   rottenTomatoes: number | null;
+  /** What the Tomatometer covers when it isn't the whole title, such as "season 1". */
+  rottenTomatoesScope: string | null;
+  /** The title's own Rotten Tomatoes page, when known. */
+  rottenTomatoesUrl: string | null;
 }
 
 /** What someone did with a recommendation. */

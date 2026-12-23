@@ -1,18 +1,20 @@
 "use client";
 
-import { Check, Eye, Undo2, X } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { Check, Clock, Eye, Undo2, X } from "lucide-react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import type { AvailabilityFilter, Decision, Recommendation } from "@/types";
 import { Poster } from "@/components/Poster";
 import { Ratings } from "@/components/Ratings";
 import { WatchInfo } from "@/components/WatchInfo";
-import { typeLabel } from "@/lib/titles";
+import { describeLength, typeLabel } from "@/lib/titles";
 
 /** How far a card must be dragged, in pixels, for letting go to count as a choice. */
 const SWIPE_DISTANCE = 100;
 /** A quick flick counts from a shorter distance. Speed is in pixels per millisecond. */
 const FLICK_DISTANCE = 40;
 const FLICK_SPEED = 0.6;
+/** Smaller movements are taps, so links and buttons on the card still work. */
+const TAP_SLOP = 8;
 const EXIT_MS = 220;
 const CARDS_IN_VIEW = 3;
 
@@ -28,6 +30,7 @@ interface Drag {
   startX: number;
   startY: number;
   startedAt: number;
+  moved: boolean;
   x: number;
   y: number;
 }
@@ -61,6 +64,7 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
   const [drag, setDrag] = useState<Drag | null>(null);
   const [exit, setExit] = useState<Exit | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const wasDragged = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const top = items[0];
 
@@ -95,14 +99,14 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
   }, []);
 
   function handlePointerDown(event: PointerEvent<HTMLElement>) {
-    const onControl = event.target instanceof Element && event.target.closest("a, button");
-    if (exit || onControl || (event.pointerType === "mouse" && event.button !== 0)) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (exit || drag || (event.pointerType === "mouse" && event.button !== 0)) return;
+    wasDragged.current = false;
     setDrag({
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       startedAt: event.timeStamp,
+      moved: false,
       x: 0,
       y: 0,
     });
@@ -110,16 +114,32 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
 
   function handlePointerMove(event: PointerEvent<HTMLElement>) {
     if (drag?.pointerId !== event.pointerId) return;
-    setDrag({ ...drag, x: event.clientX - drag.startX, y: event.clientY - drag.startY });
+    const x = event.clientX - drag.startX;
+    const y = event.clientY - drag.startY;
+    if (!drag.moved) {
+      if (Math.hypot(x, y) < TAP_SLOP) return;
+      // Captured only once it's clearly a drag, because capturing would swallow taps on links.
+      event.currentTarget.setPointerCapture(event.pointerId);
+      wasDragged.current = true;
+    }
+    setDrag({ ...drag, moved: true, x, y });
   }
 
   function handlePointerUp(event: PointerEvent<HTMLElement>) {
     if (drag?.pointerId !== event.pointerId) return;
-    const x = event.clientX - drag.startX;
+    const x = drag.moved ? event.clientX - drag.startX : 0;
     const speed = Math.abs(x) / Math.max(1, event.timeStamp - drag.startedAt);
     const isSwipe = Math.abs(x) > SWIPE_DISTANCE || (Math.abs(x) > FLICK_DISTANCE && speed > FLICK_SPEED);
     if (isSwipe) decide(x > 0 ? "saved" : "passed");
     else setDrag(null);
+  }
+
+  function handleClickCapture(event: MouseEvent<HTMLElement>) {
+    // Letting go over a link or button after a drag isn't a click on it.
+    if (!wasDragged.current) return;
+    wasDragged.current = false;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   const roundButton =
@@ -127,7 +147,8 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
 
   return (
     <div className="mx-auto w-full max-w-sm">
-      <div className="relative grid">
+      {/* On phones the card fills the screen below the controls, so there's no need to scroll while swiping. */}
+      <div className="relative grid max-lg:min-h-[calc(100svh-15rem)]">
         {items.slice(0, CARDS_IN_VIEW).map((item, depth) => {
           const isTop = depth === 0;
           const leaving = exit?.id === item.id ? exit.decision : null;
@@ -149,13 +170,14 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
               onPointerMove={isTop ? handlePointerMove : undefined}
               onPointerUp={isTop ? handlePointerUp : undefined}
               onPointerCancel={() => setDrag(null)}
+              onClickCapture={isTop ? handleClickCapture : undefined}
               style={{
                 transform,
                 zIndex: CARDS_IN_VIEW - depth,
                 opacity: leaving ? 0 : 1,
                 transitionDuration: isTop && drag ? "0ms" : `${EXIT_MS}ms`,
               }}
-              className={`col-start-1 row-start-1 flex touch-pan-y flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-xl shadow-black/40 transition-[transform,opacity] ease-out select-none ${
+              className={`col-start-1 row-start-1 flex touch-pinch-zoom flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-xl shadow-black/40 transition-[transform,opacity] ease-out select-none ${
                 isTop ? "cursor-grab active:cursor-grabbing" : ""
               }`}
             >
@@ -166,7 +188,7 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
                 No
               </Stamp>
 
-              <div className="relative h-[clamp(11rem,32dvh,24rem)] shrink-0 [&_img]:pointer-events-none [&_img]:object-top">
+              <div className="relative min-h-24 flex-1 lg:h-[clamp(11rem,32dvh,24rem)] lg:flex-none [&_img]:pointer-events-none [&_img]:object-top">
                 <Poster title={item.title} url={item.posterUrl} sizes="(min-width: 640px) 384px, 100vw" />
                 <button
                   type="button"
@@ -178,15 +200,21 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
                 </button>
               </div>
 
-              <div className="flex flex-1 flex-col gap-3 p-4">
+              <div className="flex flex-col gap-2.5 p-4 lg:flex-1 lg:gap-3">
                 <div>
                   <h2 className="text-xl leading-tight font-bold tracking-tight">{item.title}</h2>
                   <p className="mt-1 text-sm text-muted">
                     {[typeLabel(item.type), item.year, item.genres.slice(0, 2).join(", ")].filter(Boolean).join(" · ")}
                   </p>
+                  {describeLength(item) && (
+                    <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
+                      <Clock className="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+                      {describeLength(item)}
+                    </p>
+                  )}
                 </div>
                 <Ratings item={item} />
-                <p className="text-sm leading-relaxed text-pretty">{item.reason}</p>
+                <p className="text-sm leading-relaxed text-pretty max-lg:line-clamp-2">{item.reason}</p>
                 <WatchInfo item={item} availability={availability} />
               </div>
             </article>
@@ -194,7 +222,7 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
         })}
       </div>
 
-      <div className="sticky bottom-0 z-10 mt-8 flex items-center justify-center gap-3 bg-linear-to-t from-canvas from-70% to-transparent pt-5 pb-4">
+      <div className="sticky bottom-0 z-10 mt-4 flex touch-manipulation items-center justify-center gap-3 bg-linear-to-t lg:mt-8 from-canvas from-70% to-transparent pt-4 pb-4 lg:pt-5">
         <button
           type="button"
           onClick={() => decide("passed")}
@@ -224,9 +252,8 @@ export function SwipeDeck({ items, availability, onDecide, onUndo }: SwipeDeckPr
           Yes
         </button>
       </div>
-      <p className="text-center text-sm text-muted">
-        <span className="pointer-coarse:hidden">Drag the card, or use the ← and → keys.</span>
-        <span className="hidden pointer-coarse:inline">Swipe right to add it to your list, left to skip.</span>
+      <p className="text-center text-sm text-muted pointer-coarse:hidden">
+        Drag the card, or use the ← and → keys.
       </p>
       <p role="status" className="sr-only">
         {announcement}
