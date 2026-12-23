@@ -126,6 +126,22 @@ function buildInput(
 const readKey = (name: "OPENROUTER_API_KEY" | "OPENAI_API_KEY") => process.env[name]?.trim() || null;
 
 let pausedUntil = 0;
+let lastProblem = "";
+
+function describeProblem(error: unknown): string {
+  if (error instanceof OpenAI.APIConnectionTimeoutError) return "timeout";
+  if (!(error instanceof OpenAI.APIError)) return "bad-answer";
+  if (error.status === undefined) return "unreachable";
+  const cause = /data policy|privacy/i.test(error.message) ? "-privacy" : /parameter/i.test(error.message) ? "-parameters" : /no endpoints|not found/i.test(error.message) ? "-no-model" : "";
+  return `error-${error.status}${cause}`;
+}
+
+/** Why the AI isn't being used, in a form that gives nothing away, or "ok". */
+export function getAiStatus(): string {
+  if (!readKey("OPENROUTER_API_KEY") && !readKey("OPENAI_API_KEY")) return "no-key";
+  const provider = readKey("OPENROUTER_API_KEY") ? "openrouter" : "openai";
+  return lastProblem ? `${provider}: ${lastProblem}` : `${provider}: ok`;
+}
 
 /** Whether an AI is set up and hasn't just reported that its limit is used up. */
 export function isAiAvailable(): boolean {
@@ -185,14 +201,18 @@ async function askOpenAi<T>(apiKey: string, instructions: string, input: string,
 async function ask<T>(instructions: string, input: string, schema: z.ZodType<T>, name: string): Promise<T> {
   const openRouterKey = readKey("OPENROUTER_API_KEY");
   const openAiKey = readKey("OPENAI_API_KEY");
+  if (!openRouterKey && !openAiKey) throw new Error("No AI key is set");
   try {
-    if (openRouterKey) return await askOpenRouter(openRouterKey, instructions, input, schema, name);
-    if (openAiKey) return await askOpenAi(openAiKey, instructions, input, schema, name);
+    const answer = openRouterKey
+      ? await askOpenRouter(openRouterKey, instructions, input, schema, name)
+      : await askOpenAi(openAiKey ?? "", instructions, input, schema, name);
+    lastProblem = "";
+    return answer;
   } catch (error) {
+    lastProblem = describeProblem(error);
     pauseIfLimited(error);
     throw error;
   }
-  throw new Error("No AI key is set");
 }
 
 export async function pickWithAi(

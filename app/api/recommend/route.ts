@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { RecommendResponse } from "@/types";
 import { MAX_EXCLUDED, MAX_FEEDBACK } from "@/lib/constants";
 import { DEFAULT_FILTERS, isEmptySelection } from "@/lib/query";
+import { getAiStatus } from "@/lib/ai";
 import { getRecommendations } from "@/lib/recommend";
 import { filtersSchema, tasteShape, titleSchema } from "@/lib/schemas";
 
@@ -25,5 +26,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<Recommend
   if (isEmptySelection(selection)) {
     return NextResponse.json({ error: "Pick at least one title or vibe first." }, { status: 400 });
   }
-  return NextResponse.json(await getRecommendations(selection, exclude, { saved, passed }, filters));
+  const batch = await getRecommendations(selection, exclude, { saved, passed }, filters);
+  return NextResponse.json(batch, { headers: { "x-ai-status": getAiStatus() } });
 }
