@@ -80,7 +80,7 @@ To change a variable later, edit it under the project's **Settings → Environme
 ## Before you share it widely
 
 - **AI requests are limited.** `/api/recommend` is public and each batch uses one AI request, shared by everyone on the site. When the daily limit runs out, picks carry on without AI. If you use a paid key, set a spending limit and add a rate-limit rule for that path in Vercel Firewall.
-- **Free models come and go.** If AI picks stop, the `x-ai-status` header on `/api/recommend` responses with `"source": "ai"` says why. To switch, choose another at https://openrouter.ai/models and set `OPENROUTER_MODEL`. Requests are only sent to hosts that don't train on prompts, so a model without one won't answer. Names are never sent.
+- **Free models come and go.** If AI picks stop, the `x-ai-status` header on `/api/recommend` responses with `"source": "ai"` says why. To switch, choose another at https://openrouter.ai/models and set `OPENROUTER_MODEL`. Requests are only sent to hosts that don't train on prompts, so a model without one won't answer. Names are never sent. The free hosts that qualify are often too busy to answer. `prime-intellect/intellect-4` is a cheap paid model that qualifies and is much faster.
 - **Prices are estimates.** TMDB says where a title can be rented or bought, but not for how much. The app uses one typical rental and one typical purchase price per country, set in `lib/region.ts`.
 - **Ratings are for non-commercial use.** OMDb licenses its data under CC BY-NC 4.0, so you would need another source for ads or paid plans.
 - **Lists live in the browser.** Saved and seen titles are kept in `localStorage`, so they do not follow someone to another device.

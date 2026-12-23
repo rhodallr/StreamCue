@@ -12,14 +12,10 @@ import { typeLabel } from "@/lib/titles";
 const OPENAI_MODEL = "gpt-6.1-terra";
 /**
  * Free models, tried in order because free hosts are often busy. In December 2026 none of these hosts
- * trained on prompts. The first keeps nothing; Google keeps prompts for 55 days and Recursive for 30. The free version of a
+ * trained on prompts. The first keeps nothing; Google keeps prompts for 55 days. The free version of a
  * model can have looser terms than the paid one, so check the free version's own policy before switching.
  */
-const FREE_ATTEMPTS = [
-  // This one can't answer without thinking first.
-  { models: ["z-ai/glm-5.3:free"], reasoning: { effort: "low" } },
-  { models: ["google/gemma-4-31b-it:free", "recursive/flint-v1.1:free"], reasoning: { enabled: false } },
-];
+const OPENROUTER_MODELS = ["z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"];
 /** For picks added in the background, where a slow answer is still worth having. */
 const BACKGROUND_TIMEOUT_MS = 100_000;
 /** For groups, who watch a spinner until this is done. */
@@ -186,29 +182,13 @@ function pauseIfLimited(error: unknown): void {
 async function askOpenRouter<T>(apiKey: string, instructions: string, input: string, schema: z.ZodType<T>, name: string, timeout: number): Promise<T> {
   const client = new OpenAI({ apiKey, baseURL: "https://openrouter.ai/api/v1", timeout, maxRetries: 0 });
   const chosen = process.env.OPENROUTER_MODEL?.trim();
-  const attempts = chosen ? [{ models: [chosen], reasoning: { effort: "low" } }] : FREE_ATTEMPTS;
-  for (const [index, attempt] of attempts.entries()) {
-    try {
-      return await askModels(client, attempt, instructions, input, schema, name);
-    } catch (error) {
-      // Busy hosts say so at once, so trying the next one costs no time.
-      const isBusy = error instanceof OpenAI.APIError && error.status === 429 && !/per-day/i.test(error.message);
-      if (!isBusy || index === attempts.length - 1) throw error;
-    }
-  }
-  throw new Error("No AI models are set");
-}
-
-async function askModels<T>(
-  client: OpenAI,
-  { models, reasoning }: { models: string[]; reasoning: object },
-  instructions: string,
-  input: string,
-  schema: z.ZodType<T>,
-  name: string,
-): Promise<T> {
+  const models = chosen ? [chosen] : OPENROUTER_MODELS;
   // OpenRouter's own settings, which the OpenAI types don't know about.
-  const routing = { models, reasoning, provider: { data_collection: "deny", require_parameters: true } };
+  const routing = {
+    models,
+    provider: { data_collection: "deny", require_parameters: true },
+    reasoning: { effort: "low" },
+  };
   const completion = await client.chat.completions.create({
     model: models[0] ?? "",
     messages: [
