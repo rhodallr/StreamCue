@@ -38,7 +38,7 @@ export function SelectionBar({ selection, onClear, canSwipeTogether }: Selection
           </button>
         )}
       </div>
-      <div className="flex gap-2 max-sm:w-full">
+      <div className="flex gap-2 max-sm:w-full max-sm:flex-wrap">
         {canSwipeTogether && (
           <Link
             href={`/together?${serializeSelection(selection)}`}
