@@ -83,7 +83,11 @@ export function TasteFields({ starters, selection, onChange }: TasteFieldsProps)
           onChange={(event) => onChange({ ...selection, vibe: event.target.value })}
           placeholder="Rainy Sunday, small town, nobody dies"
           className="mt-2 h-12 w-full max-w-2xl rounded-xl border border-line bg-surface px-4 transition-colors placeholder:text-muted/80 hover:border-muted/60 focus:border-cue focus:outline-none"
+          aria-describedby="ai-note"
         />
+        <p id="ai-note" className="mt-2 max-w-2xl text-sm text-pretty text-muted">
+          Your picks and what you type here may be used to train AI models, so leave out anything personal.
+        </p>
       </section>
     </>
   );

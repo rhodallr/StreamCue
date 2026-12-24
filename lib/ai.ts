@@ -11,11 +11,11 @@ import { typeLabel } from "@/lib/titles";
 
 const OPENAI_MODEL = "gpt-6.1-terra";
 /**
- * Free models, tried in order because free hosts are often busy. In December 2026 none of these hosts
- * trained on prompts. The first keeps nothing; Google keeps prompts for 55 days. The free version of a
- * model can have looser terms than the paid one, so check the free version's own policy before switching.
+ * Free models, tried in order because free hosts are often busy. The first two are the fast ones, and
+ * their hosts may keep prompts and train on them (checked December 2026), which the page tells visitors.
+ * The third keeps nothing. A model's free version can have looser terms than its paid one.
  */
-const OPENROUTER_MODELS = ["z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "google/gemma-4-26b-a4b-it:free"];
+const OPENROUTER_MODELS = ["prime-intellect/intellect-4:free", "particle-ai/particle-1:free", "z-ai/glm-5.3:free"];
 /** For picks added in the background, where a slow answer is still worth having. */
 const BACKGROUND_TIMEOUT_MS = 100_000;
 /** For groups, who watch a spinner until this is done. */
@@ -186,7 +186,7 @@ async function askOpenRouter<T>(apiKey: string, instructions: string, input: str
   // OpenRouter's own settings, which the OpenAI types don't know about.
   const routing = {
     models,
-    provider: { data_collection: "deny", require_parameters: true },
+    provider: { data_collection: "allow", require_parameters: true },
     reasoning: { effort: "low" },
   };
   const completion = await client.chat.completions.create({

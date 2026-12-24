@@ -199,7 +199,7 @@ describe("with an OpenRouter key", () => {
     });
   });
 
-  it("uses private hosts, leaves names out and tops up from TMDB", async () => {
+  it("leaves names out and tops up from TMDB", async () => {
     respond = () =>
       json({
         id: "1", object: "chat.completion", created: 1, model: "test",
@@ -216,7 +216,7 @@ describe("with an OpenRouter key", () => {
     const result = await recommend(selection, [], NO_FEEDBACK, DEFAULT_FILTERS, people);
     expect(result.picks).toBe("ai");
     expect(result.recommendations.map(({ title }) => title)).toEqual(["Memento", "Tenet"]);
-    expect(requests[0]).toMatchObject({ provider: { data_collection: "deny", require_parameters: true }, response_format: { type: "json_object" } });
+    expect(requests[0]).toMatchObject({ provider: { data_collection: "allow", require_parameters: true }, response_format: { type: "json_object" } });
     expect(JSON.stringify(requests[0])).not.toContain("Priyanka");
   });
 
