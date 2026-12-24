@@ -25,11 +25,13 @@ const OPENROUTER_MODELS = [
 /** For picks added in the background, where a slow answer is still worth having. */
 const BACKGROUND_TIMEOUT_MS = 100_000;
 /** For groups, who watch a spinner until this is done. */
-const WAITING_TIMEOUT_MS = 30_000;
+const WAITING_TIMEOUT_MS = 35_000;
 /** How long to leave the AI alone after it turns us away without saying when to come back. */
 const DEFAULT_PAUSE_MS = 60_000;
 /** Half a batch, because every extra title is a longer wait. TMDB fills the rest. */
 const REQUEST_COUNT = BATCH_SIZE / 2;
+/** Free models write about one title every 4 seconds, and a group is waiting. */
+const GROUP_REQUEST_COUNT = 6;
 
 /** Keeps the prompt affordable; repeats beyond this are dropped afterwards. */
 const MAX_LISTED = 400;
@@ -119,7 +121,7 @@ function buildInput(
   people: readonly GroupPerson[],
 ): string {
   return JSON.stringify({
-    count: REQUEST_COUNT,
+    count: people.length > 0 ? GROUP_REQUEST_COUNT : REQUEST_COUNT,
     country: REGION.code,
     liked: selection.titles.map(describe),
     moods: selection.moods.map((id) => getMood(id).label),
