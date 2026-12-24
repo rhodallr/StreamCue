@@ -232,7 +232,7 @@ describe("with an OpenRouter key", () => {
     respond = () => json({ error: { code: 429, message: "Provider returned error", metadata: { provider_name: "Busy Host" } } }, 429);
     const { recommendWithAi } = await import("@/lib/recommend");
     await recommendWithAi(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
-    expect(new Set(requests.map(({ model }) => model)).size).toBe(5);
+    expect(new Set(requests.map(({ model }) => model)).size).toBe(4);
   });
 
   it("carries on without AI once the daily limit is used up", async () => {

@@ -12,13 +12,12 @@ import { typeLabel } from "@/lib/titles";
 const OPENAI_MODEL = "gpt-6.1-terra";
 /**
  * Free models, tried in order until one has room, because free hosts share a small capacity between
- * everyone. The first three may keep prompts and train on them (checked December 2026), which the page
+ * everyone. The first two may keep prompts and train on them (checked December 2026), which the page
  * tells visitors. A model's free version can have looser terms than its paid one.
  */
 const OPENROUTER_MODELS = [
   "prime-intellect/intellect-4:free",
   "particle-ai/particle-1:free",
-  "nvidia/nemotron-3.5-super-vl:free",
   "z-ai/glm-5.3:free",
   "google/gemma-4-31b-it:free",
 ];
