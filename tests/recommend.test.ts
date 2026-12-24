@@ -250,6 +250,20 @@ describe("with an OpenRouter key", () => {
   });
 });
 
+describe("explicit titles", () => {
+  it("are never recommended, even though TMDB doesn't flag them as adult", async () => {
+    vi.stubEnv("TMDB_API_KEY", "test-key");
+    vi.stubGlobal("fetch", async (input: string | URL) => {
+      const url = new URL(input);
+      const response = tmdbResponse(url);
+      if (!url.pathname.endsWith("/movie/3")) return response;
+      return json({ ...((await response.json()) as object), keywords: { keywords: [{ id: 1, name: "ecchi" }] } });
+    });
+    const { recommendations } = await getRecommendations(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
+    expect(recommendations.map(({ title }) => title)).toEqual(["Memento"]);
+  });
+});
+
 describe("with a Groq key", () => {
   it("asks the next Groq model when the first has used up its limit, and remembers", async () => {
     vi.stubEnv("GROQ_API_KEY", "gsk-test");

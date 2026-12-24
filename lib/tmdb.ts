@@ -245,7 +245,12 @@ export async function getDetailsAndKeywords(
   return { details: toDetails(response, match.type), keywords: readKeywords(response) };
 }
 
+/** TMDB's own adult flag misses sexually explicit series, but their keywords give them away. */
+const EXPLICIT = /^(?:ecchi|harem|hentai|softcore|hardcore|erotica|erotic movie|sexploitation|pink film|porn.*|orgy)$/i;
+
+/** Null when the title isn't one to recommend. */
 function toDetails(details: TmdbDetails, mediaType: MediaType): TitleDetails | null {
+  if (readKeywords(details).some(({ name }) => EXPLICIT.test(name))) return null;
   const summary = toMatch(details, mediaType);
   if (!summary) return null;
   const { id, title, year, type, posterUrl } = summary;
