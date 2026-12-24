@@ -225,7 +225,14 @@ describe("with an OpenRouter key", () => {
     const { recommendWithAi } = await import("@/lib/recommend");
     const { getAiStatus } = await import("@/lib/ai");
     expect((await recommendWithAi(selection, [], NO_FEEDBACK, DEFAULT_FILTERS)).recommendations).toEqual([]);
-    expect(getAiStatus()).toBe("openrouter: error-404-privacy");
+    expect(getAiStatus()).toBe("openrouter: error-404-privacy, error-404-privacy, error-404-privacy");
+  });
+
+  it("moves on to the next model when a host is busy", async () => {
+    respond = () => json({ error: { code: 429, message: "Provider returned error", metadata: { provider_name: "Busy Host" } } }, 429);
+    const { recommendWithAi } = await import("@/lib/recommend");
+    await recommendWithAi(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
+    expect(new Set(requests.map(({ model }) => model)).size).toBe(3);
   });
 
   it("carries on without AI once the daily limit is used up", async () => {

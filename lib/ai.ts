@@ -182,15 +182,41 @@ function pauseIfLimited(error: unknown): void {
 async function askOpenRouter<T>(apiKey: string, instructions: string, input: string, schema: z.ZodType<T>, name: string, timeout: number): Promise<T> {
   const client = new OpenAI({ apiKey, baseURL: "https://openrouter.ai/api/v1", timeout, maxRetries: 0 });
   const chosen = process.env.OPENROUTER_MODEL?.trim();
-  const models = chosen ? [chosen] : OPENROUTER_MODELS;
+  const problems: string[] = [];
+  let failure: unknown = new Error("No AI models are set");
+  for (const model of chosen ? [chosen] : OPENROUTER_MODELS) {
+    try {
+      return await askModel(client, model, instructions, input, schema, name);
+    } catch (error) {
+      failure = error;
+      problems.push(describeProblem(error));
+      if (!isHostProblem(error)) break;
+    }
+  }
+  lastProblem = problems.join(", ");
+  throw failure;
+}
+
+/** A host that can't help says so within a second or two, which leaves time to try another. */
+function isHostProblem(error: unknown): boolean {
+  if (!(error instanceof OpenAI.APIError) || !error.status) return false;
+  return [404, 429, 502, 503].includes(error.status) && !isOwnLimit(error);
+}
+
+/** Only OpenRouter's own limits, which cover every free model, come with these headers. */
+function isOwnLimit(error: InstanceType<typeof OpenAI.APIError>): boolean {
+  const details = error.error as { metadata?: { headers?: Record<string, string> } } | undefined;
+  return error.status === 429 && (/per-(day|min)/i.test(error.message) || Boolean(details?.metadata?.headers?.["X-RateLimit-Reset"]));
+}
+
+async function askModel<T>(client: OpenAI, model: string, instructions: string, input: string, schema: z.ZodType<T>, name: string): Promise<T> {
   // OpenRouter's own settings, which the OpenAI types don't know about.
   const routing = {
-    models,
     provider: { data_collection: "allow", require_parameters: true },
     reasoning: { effort: "low" },
   };
   const completion = await client.chat.completions.create({
-    model: models[0] ?? "",
+    model,
     messages: [
       {
         role: "system",
@@ -245,7 +271,7 @@ async function ask<T>(instructions: string, input: string, schema: z.ZodType<T>,
     lastProblem = "";
     return answer;
   } catch (error) {
-    lastProblem = describeProblem(error);
+    if (!openRouterKey) lastProblem = describeProblem(error);
     pauseIfLimited(error);
     throw error;
   }
