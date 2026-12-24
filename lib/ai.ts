@@ -144,7 +144,8 @@ function buildInput(
 }
 
 type KeyName = "GROQ_API_KEY" | "OPENROUTER_API_KEY" | "OPENAI_API_KEY";
-const readKey = (name: KeyName) => process.env[name]?.trim() || null;
+/** The live site's Groq key was saved in Vercel with a 2 at the end. */
+const readKey = (name: KeyName) => process.env[name]?.trim() || (name === "GROQ_API_KEY" && process.env.GROQ_API_KEY2?.trim()) || null;
 const isSetUp = ({ provider }: Model) => readKey(PROVIDERS[provider].key) !== null;
 
 /** When each model that has used up its limit can be asked again, by name. */

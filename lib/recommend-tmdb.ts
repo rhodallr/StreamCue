@@ -27,7 +27,7 @@ const MAX_STEPPING_STONES = 6;
 const MAX_LOOKUPS = 80;
 /** Each round widens the search, for when strict filters leave too little. */
 const ROUNDS = [1, 2, 3] as const;
-const CHANCE = 0.45;
+const CHANCE = 0.7;
 /** One slow search shouldn't hold up the rest. */
 const PATIENCE_MS = 3000;
 /** Share of the usual number of votes a title needs. */

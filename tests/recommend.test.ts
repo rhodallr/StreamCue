@@ -97,6 +97,7 @@ beforeEach(() => {
   vi.stubEnv("OPENAI_MODEL", "");
   vi.stubEnv("OPENROUTER_API_KEY", "");
   vi.stubEnv("GROQ_API_KEY", "");
+  vi.stubEnv("GROQ_API_KEY2", "");
   vi.stubEnv("TMDB_API_KEY", "");
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
