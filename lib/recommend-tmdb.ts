@@ -134,8 +134,11 @@ function quality({ score, votes }: TmdbMatch): number {
 
 const isFamous = ({ votes, type }: TmdbMatch) => votes >= FAMOUS_VOTES[type];
 
-/** A little-known title has to be good to be worth a card. */
-const isUnprovenGem = (match: TmdbMatch) => !isFamous(match) && ((match.score ?? 0) < 6.6 || match.votes < 40);
+/** Lesser-known titles have to be good to be worth a card. Series score higher than films on TMDB. */
+function isBelowPar(match: TmdbMatch): boolean {
+  const bar = (match.type === "movie" ? 6.7 : 7.2) + (isFamous(match) ? 0 : 0.2);
+  return (match.score ?? 0) < bar || match.votes < 40;
+}
 
 /** Alternates famous and lesser-known titles, starting with a lesser-known one. */
 function mixByFame<T>(items: readonly T[], getMatch: (item: T) => TmdbMatch): T[] {
@@ -324,7 +327,7 @@ export async function recommendFromTmdb(
     (languages.has(match.language) ? 0.3 : 0) +
     (filters.format === "all" ? formatShare(match.type) * 0.25 : 0) -
     match.genres.filter((genre) => avoid.has(genre)).length * 0.5 -
-    (isUnprovenGem(match) ? 0.8 : 0);
+    (isBelowPar(match) ? 0.9 : 0);
 
   async function followSeeds() {
     await Promise.all(

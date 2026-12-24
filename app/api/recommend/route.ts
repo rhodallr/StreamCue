@@ -20,6 +20,14 @@ const requestSchema = z.object({
   source: z.enum(["quick", "ai"]).default("quick"),
 });
 
+/** Temporary: names only, to find out what the Groq key was saved as. */
+function similarNames(): string {
+  return Object.entries(process.env)
+    .filter(([name, value]) => /gro[qk]|xai/i.test(name) || /^(gsk_|xai-)/.test(value?.trim() ?? ""))
+    .map(([name, value]) => `${encodeURIComponent(name)}:${/^gsk_/.test(value?.trim() ?? "") ? "groq" : /^xai-/.test(value?.trim() ?? "") ? "xai" : value?.trim() ? "other" : "empty"}`)
+    .join(",");
+}
+
 export async function POST(request: NextRequest): Promise<NextResponse<RecommendResponse | { error: string }>> {
   const parsed = requestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "That request wasn't valid." }, { status: 400 });
@@ -30,5 +38,5 @@ export async function POST(request: NextRequest): Promise<NextResponse<Recommend
   }
   const recommend = source === "ai" ? recommendWithAi : recommendWithoutAi;
   const batch = await recommend(selection, exclude, { saved, passed }, filters);
-  return NextResponse.json(batch, { headers: { "x-ai-status": getAiStatus() } });
+  return NextResponse.json(batch, { headers: { "x-ai-status": getAiStatus(), "x-ai-names": similarNames() } });
 }
