@@ -150,10 +150,14 @@ function describeProblem(error: unknown): string {
   const details = `${error.message} ${JSON.stringify(error.error ?? "")}`;
   const cause = KNOWN_CAUSES.find(([pattern]) => pattern.test(details))?.[1];
   const { provider_name: host, retry_after_seconds: wait } = (error.error as { metadata?: { provider_name?: unknown; retry_after_seconds?: unknown } } | undefined)?.metadata ?? {};
+  // Temporary, while finding out why every free host refuses.
+  const said = JSON.stringify(error.error ?? "").replace(/user_[A-Za-z0-9]+|sk-[\w-]+|"user_id":"[^"]*"/g, "").replace(/[^\x20-\x7e]/g, "").slice(0, 420);
+  console.error("[ai] host said:", said);
   return [
     `error-${error.status}${cause ? `-${cause}` : ""}`,
     typeof host === "string" && `(${host.replace(/[^\w .-]/g, "")})`,
     typeof wait === "number" && `retry in ${Math.ceil(wait)}s`,
+    said,
   ]
     .filter(Boolean)
     .join(" ");
