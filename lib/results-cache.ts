@@ -14,8 +14,8 @@ export interface ResultsSnapshot {
 
 const PREFIX = "streamcue:v3:";
 const RECENT_KEY = "streamcue:recent";
-/** Three batches, so starting again brings something new without running out. */
-const MAX_RECENT = 60;
+/** About three visits, so starting again brings something new without running out. */
+const MAX_RECENT = 100;
 
 /** Reloading or returning to a results page shouldn't pay for a new set of recommendations. */
 export function readSnapshot(key: string): ResultsSnapshot | null {

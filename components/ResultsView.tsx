@@ -192,6 +192,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
         { source: "ai", signal },
       );
       if (signal?.aborted || recommendations.length === 0) return;
+      addRecent(recommendations.map(toRef));
       setSnapshot((current) => current && addAiPicks(current, recommendations, viewRef.current));
     } catch {
       // The other picks are enough.
