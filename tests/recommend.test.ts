@@ -185,10 +185,6 @@ describe("with an OpenRouter key", () => {
   let respond: () => Response;
 
   beforeEach(() => {
-    vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
-      if (ms === 6000) run();
-      return 0;
-    }) as typeof setTimeout);
     vi.stubEnv("OPENROUTER_API_KEY", "or-test");
     vi.stubEnv("OPENAI_API_KEY", "sk-test");
     vi.stubEnv("TMDB_API_KEY", "test-key");
@@ -236,7 +232,7 @@ describe("with an OpenRouter key", () => {
     respond = () => json({ error: { code: 429, message: "Provider returned error", metadata: { provider_name: "Busy Host" } } }, 429);
     const { recommendWithAi } = await import("@/lib/recommend");
     await recommendWithAi(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
-    expect(new Set(requests.map(({ model }) => model)).size).toBe(3);
+    expect(new Set(requests.map(({ model }) => model)).size).toBe(5);
   });
 
   it("carries on without AI once the daily limit is used up", async () => {

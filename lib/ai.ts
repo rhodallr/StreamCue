@@ -11,19 +11,23 @@ import { typeLabel } from "@/lib/titles";
 
 const OPENAI_MODEL = "gpt-6.1-terra";
 /**
- * Free models, tried in order because free hosts are often busy. The first two are the fast ones, and
- * their hosts may keep prompts and train on them (checked December 2026), which the page tells visitors.
- * The third keeps nothing. A model's free version can have looser terms than its paid one.
+ * Free models, tried in order until one has room, because free hosts share a small capacity between
+ * everyone. The first three may keep prompts and train on them (checked December 2026), which the page
+ * tells visitors. A model's free version can have looser terms than its paid one.
  */
-const OPENROUTER_MODELS = ["prime-intellect/intellect-4:free", "particle-ai/particle-1:free", "z-ai/glm-5.3:free"];
+const OPENROUTER_MODELS = [
+  "prime-intellect/intellect-4:free",
+  "particle-ai/particle-1:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+  "z-ai/glm-5.3:free",
+  "google/gemma-4-31b-it:free",
+];
 /** For picks added in the background, where a slow answer is still worth having. */
 const BACKGROUND_TIMEOUT_MS = 100_000;
 /** For groups, who watch a spinner until this is done. */
 const WAITING_TIMEOUT_MS = 30_000;
 /** How long to leave the AI alone after it turns us away without saying when to come back. */
 const DEFAULT_PAUSE_MS = 60_000;
-/** Free hosts usually ask for a wait of 1 to 5 seconds. */
-const RETRY_AFTER_MS = 6000;
 /** Half a batch, because every extra title is a longer wait. TMDB fills the rest. */
 const REQUEST_COUNT = BATCH_SIZE / 2;
 
@@ -150,14 +154,10 @@ function describeProblem(error: unknown): string {
   const details = `${error.message} ${JSON.stringify(error.error ?? "")}`;
   const cause = KNOWN_CAUSES.find(([pattern]) => pattern.test(details))?.[1];
   const { provider_name: host, retry_after_seconds: wait } = (error.error as { metadata?: { provider_name?: unknown; retry_after_seconds?: unknown } } | undefined)?.metadata ?? {};
-  // Temporary, while finding out why every free host refuses.
-  const said = JSON.stringify(error.error ?? "").replace(/user_[A-Za-z0-9]+|sk-[\w-]+|"user_id":"[^"]*"/g, "").replace(/[^\x20-\x7e]/g, "").slice(0, 420);
-  console.error("[ai] host said:", said);
   return [
     `error-${error.status}${cause ? `-${cause}` : ""}`,
     typeof host === "string" && `(${host.replace(/[^\w .-]/g, "")})`,
     typeof wait === "number" && `retry in ${Math.ceil(wait)}s`,
-    said,
   ]
     .filter(Boolean)
     .join(" ");
@@ -190,11 +190,7 @@ async function askOpenRouter<T>(apiKey: string, instructions: string, input: str
   const chosen = process.env.OPENROUTER_MODEL?.trim();
   const problems: string[] = [];
   let failure: unknown = new Error("No AI models are set");
-  const models = chosen ? [chosen] : OPENROUTER_MODELS;
-  // Free hosts are often full for only a few seconds, so ask the quicker two again if there's time.
-  const attempts = timeout === BACKGROUND_TIMEOUT_MS ? [...models, ...models.slice(0, 2)] : models;
-  for (const [index, model] of attempts.entries()) {
-    if (index === models.length) await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+  for (const model of chosen ? [chosen] : OPENROUTER_MODELS) {
     try {
       return await askModel(client, model, instructions, input, schema, name);
     } catch (error) {
