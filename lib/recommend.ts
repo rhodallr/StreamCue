@@ -78,7 +78,10 @@ export async function recommendWithAi(
   if (!isAiAvailable()) return { recommendations: [], picks: "ai", metadata };
   const seen = [...selection.titles, ...exclude];
   try {
-    const picks = withoutRepeats(await pickWithAi(selection, exclude, feedback, filters, people), seen);
+    const picks = withoutRepeats(await pickWithAi(selection, exclude, feedback, filters, people), seen).map((pick) => ({
+      ...pick,
+      reason: pick.reason.charAt(0).toUpperCase() + pick.reason.slice(1),
+    }));
     const enriched = (await Promise.all(picks.map(enrich))).filter((item) => item !== null);
     // The AI can only guess where a title streams, so check. Samples don't know either.
     const recommendations = withoutRepeats(enriched, seen)
