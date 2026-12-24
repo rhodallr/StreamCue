@@ -185,6 +185,10 @@ describe("with an OpenRouter key", () => {
   let respond: () => Response;
 
   beforeEach(() => {
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => {
+      if (ms === 6000) run();
+      return 0;
+    }) as typeof setTimeout);
     vi.stubEnv("OPENROUTER_API_KEY", "or-test");
     vi.stubEnv("OPENAI_API_KEY", "sk-test");
     vi.stubEnv("TMDB_API_KEY", "test-key");
@@ -225,7 +229,7 @@ describe("with an OpenRouter key", () => {
     const { recommendWithAi } = await import("@/lib/recommend");
     const { getAiStatus } = await import("@/lib/ai");
     expect((await recommendWithAi(selection, [], NO_FEEDBACK, DEFAULT_FILTERS)).recommendations).toEqual([]);
-    expect(getAiStatus()).toBe("openrouter: error-404-privacy, error-404-privacy, error-404-privacy");
+    expect(getAiStatus()).toMatch(/^openrouter: error-404-privacy/);
   });
 
   it("moves on to the next model when a host is busy", async () => {

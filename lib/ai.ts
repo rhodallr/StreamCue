@@ -22,6 +22,8 @@ const BACKGROUND_TIMEOUT_MS = 100_000;
 const WAITING_TIMEOUT_MS = 30_000;
 /** How long to leave the AI alone after it turns us away without saying when to come back. */
 const DEFAULT_PAUSE_MS = 60_000;
+/** Free hosts usually ask for a wait of 1 to 5 seconds. */
+const RETRY_AFTER_MS = 6000;
 /** Half a batch, because every extra title is a longer wait. TMDB fills the rest. */
 const REQUEST_COUNT = BATCH_SIZE / 2;
 
@@ -184,7 +186,11 @@ async function askOpenRouter<T>(apiKey: string, instructions: string, input: str
   const chosen = process.env.OPENROUTER_MODEL?.trim();
   const problems: string[] = [];
   let failure: unknown = new Error("No AI models are set");
-  for (const model of chosen ? [chosen] : OPENROUTER_MODELS) {
+  const models = chosen ? [chosen] : OPENROUTER_MODELS;
+  // Free hosts are often full for only a few seconds, so ask the quicker two again if there's time.
+  const attempts = timeout === BACKGROUND_TIMEOUT_MS ? [...models, ...models.slice(0, 2)] : models;
+  for (const [index, model] of attempts.entries()) {
+    if (index === models.length) await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
     try {
       return await askModel(client, model, instructions, input, schema, name);
     } catch (error) {
