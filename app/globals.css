@@ -99,6 +99,38 @@
   }
 }
 
+@keyframes swipe-demo {
+  0%, 12%, 46%, 54%, 88%, 100% { transform: none; }
+  22%, 36% { transform: translateX(5rem) rotate(4deg); }
+  64%, 78% { transform: translateX(-5rem) rotate(-4deg); }
+}
+
+@keyframes swipe-demo-yes {
+  0%, 14%, 44%, 100% { opacity: 0; }
+  22%, 36% { opacity: 1; }
+}
+
+@keyframes swipe-demo-no {
+  0%, 56%, 86%, 100% { opacity: 0; }
+  64%, 78% { opacity: 1; }
+}
+
+@utility animate-swipe-demo {
+  animation: swipe-demo 3600ms ease-in-out;
+}
+
+@utility animate-swipe-demo-yes {
+  animation: swipe-demo-yes 3600ms ease-in-out;
+}
+
+@utility animate-swipe-demo-no {
+  animation: swipe-demo-no 3600ms ease-in-out;
+}
+
+@utility animate-finish-rise {
+  animation: match-rise 400ms ease-out both;
+}
+
 @utility animate-cue-open {
   animation: cue-open 550ms cubic-bezier(0.7, 0, 0.25, 1) both;
 }

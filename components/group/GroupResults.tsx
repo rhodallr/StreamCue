@@ -4,8 +4,8 @@ import { Check, ListPlus, LoaderCircle, RefreshCw } from "lucide-react";
 import type { Recommendation } from "@/types";
 import type { GroupState } from "@/types/group";
 import { MatchList } from "@/components/group/MatchList";
-import { SaveImage } from "@/components/group/SaveImage";
-import { SECONDARY_BUTTON } from "@/components/group/styles";
+import { SaveImage } from "@/components/SaveImage";
+import { SECONDARY_BUTTON } from "@/components/styles";
 import { Poster } from "@/components/Poster";
 import { Ratings } from "@/components/Ratings";
 import { WatchInfo } from "@/components/WatchInfo";
@@ -42,7 +42,19 @@ export function GroupResults({ state, matches, onRestart }: GroupResultsProps) {
     <div className="mt-6 flex flex-wrap gap-2.5 max-sm:[&>button]:w-full">
       {shown.length > 0 && (
         <>
-          <SaveImage names={names} matches={matches} pick={matches.length > 0 ? null : pick} />
+          <SaveImage
+            headline={listNames(names)}
+            summary={
+              matches.length === 0
+                ? "Our pick to watch together"
+                : matches.length === 1
+                  ? "Our match to watch together"
+                  : `Our ${matches.length} matches to watch together`
+            }
+            items={shown}
+            reasons={matches.length === 0 ? pick?.reasons : undefined}
+            fileName="streamcue-matches.png"
+          />
           <button type="button" onClick={() => shown.forEach(saveTitle)} disabled={allSaved} className={SECONDARY_BUTTON}>
             {allSaved ? <Check className="size-4" aria-hidden="true" /> : <ListPlus className="size-4" aria-hidden="true" />}
             {allSaved ? "In My list" : "Add to My list"}

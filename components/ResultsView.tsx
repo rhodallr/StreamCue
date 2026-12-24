@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Decision, Feedback, Filters, Recommendation, RecommendResponse, TasteSelection, TitleRef } from "@/types";
+import { FinishCard } from "@/components/FinishCard";
 import { FilterPanel } from "@/components/FilterPanel";
 import { RecommendationCard } from "@/components/RecommendationCard";
 import { SavedList } from "@/components/SavedList";
 import { SwipeDeck } from "@/components/SwipeDeck";
 import { getMood, MAX_EXCLUDED, MAX_FEEDBACK } from "@/lib/constants";
 import { countActiveFilters, matchesFilters } from "@/lib/filters";
-import { getLibrary, markPassed, markWatched, removeSaved, saveTitle, unmarkPassed, unmarkWatched, useLibrary } from "@/lib/library";
+import { getLibrary, markMaybe, markPassed, markWatched, removeMaybe, removeSaved, saveTitle, unmarkPassed, unmarkWatched, useLibrary } from "@/lib/library";
 import {
   DEFAULT_FILTERS,
   isEmptySelection,
@@ -20,13 +21,15 @@ import {
   resultsQuery,
   serializeSelection,
 } from "@/lib/query";
-import { readSnapshot, writeSnapshot, type ResultsSnapshot } from "@/lib/results-cache";
+import { addRecent, readRecent, readSnapshot, writeSnapshot, type ResultsSnapshot } from "@/lib/results-cache";
 import { includesTitle } from "@/lib/titles";
 
 type View = "swipe" | "grid";
 
 /** AI picks go behind this many cards, so nothing changes under someone's thumb. */
 const CARDS_BEFORE_AI = 3;
+/** Offer a place to stop each time the list grows by this many. */
+const LIST_MILESTONE = 10;
 const URL_SYNC_MS = 250;
 /** Fetch the next batch while there are still a few cards to look at. */
 const LOW_DECK = 5;
@@ -40,8 +43,8 @@ const PRIMARY_BUTTON =
 
 /** Titles already dealt with. The list is cut from the front, so "No"s are the first to come round again. */
 function alreadyDecided(): TitleRef[] {
-  const { saved, watched, passed } = getLibrary();
-  return [...passed, ...watched, ...saved];
+  const { saved, maybe, watched, passed } = getLibrary();
+  return [...passed, ...watched, ...maybe, ...saved];
 }
 
 const toRef = ({ title, year, type }: TitleRef): TitleRef => ({ title, year, type });
@@ -167,6 +170,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
   const [history, setHistory] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(true);
+  const [isFinishing, setIsFinishing] = useState(false);
   const [fruitlessLoads, setFruitlessLoads] = useState(0);
 
   const empty = isEmptySelection(selection);
@@ -183,7 +187,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
       const { recommendations } = await requestBatch(
         selection,
         filters,
-        [...alreadyDecided(), ...after.shown],
+        [...readRecent(), ...alreadyDecided(), ...after.shown],
         collectFeedback(after),
         { source: "ai", signal },
       );
@@ -200,20 +204,17 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
     async function loadFirstBatch() {
       try {
         const stored = readSnapshot(selectionKey);
-        const loaded =
-          stored ??
-          addBatch(
-            null,
-            await requestBatch(
-              selection,
-              filters,
-              alreadyDecided(),
-              { saved: [], passed: [] },
-              { signal: controller.signal },
-            ),
-            true,
-          );
+        const nothing: Feedback = { saved: [], passed: [] };
+        const request = (exclude: TitleRef[]) => requestBatch(selection, filters, exclude, nothing, { signal: controller.signal });
+        async function requestFirst() {
+          const recent = readRecent();
+          const batch = await request([...recent, ...alreadyDecided()]);
+          // Strict filters can leave nothing but what was shown last time, which is better than an empty page.
+          return batch.recommendations.length === 0 && recent.length > 0 ? request(alreadyDecided()) : batch;
+        }
+        const loaded = stored ?? addBatch(null, await requestFirst(), true);
         if (controller.signal.aborted) return;
+        if (!stored) addRecent(loaded.shown);
         setSnapshot(loaded);
         if (!stored) void loadAiPicks(loaded, controller.signal);
       } catch {
@@ -247,7 +248,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
     () =>
       items.filter(
         (item) =>
-          !snapshot?.decisions[item.id] && !includesTitle(library.watched, item) && !includesTitle(library.saved, item),
+          !snapshot?.decisions[item.id] && ![library.watched, library.saved, library.maybe].some((list) => includesTitle(list, item)),
       ),
     [items, snapshot, library],
   );
@@ -300,7 +301,11 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
   }
 
   function decide(item: Recommendation, decision: Decision) {
-    if (decision === "saved") saveTitle(item);
+    if (decision === "saved") {
+      saveTitle(item);
+      if (getLibrary().saved.length % LIST_MILESTONE === 0) setIsFinishing(true);
+    }
+    if (decision === "maybe") markMaybe(item);
     if (decision === "watched") markWatched(item);
     if (decision === "passed") markPassed(item);
     setSnapshot((current) => current && { ...current, decisions: { ...current.decisions, [item.id]: decision } });
@@ -313,6 +318,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
     if (!snapshot || !item) return;
     const { [item.id]: decision, ...decisions } = snapshot.decisions;
     if (decision === "saved") removeSaved(item);
+    if (decision === "maybe") removeMaybe(item);
     if (decision === "watched") unmarkWatched(item);
     if (decision === "passed") unmarkPassed(item);
     setSnapshot({ ...snapshot, decisions });
@@ -335,6 +341,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
   const isSearching = busy || shouldLoadMore;
 
   function renderResults() {
+    if (isFinishing && library.saved.length > 0) return <FinishCard saved={library.saved} onContinue={() => setIsFinishing(false)} />;
     if (visible.length === 0) {
       if (isSearching) return <LoadingCard />;
       if (failed) {
@@ -410,7 +417,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
     return (
       <p className="mt-4 rounded-lg border border-line bg-surface px-4 py-2.5 text-sm text-muted">
         {snapshot.picks === "sample"
-          ? "These come from a small built-in list, so they may not reflect every pick. Add OpenRouter and TMDB API keys for recommendations matched to your taste."
+          ? "These come from a small built-in list, so they may not reflect every pick. Add Groq and TMDB API keys for recommendations matched to your taste."
           : "Showing sample ratings, prices and availability. Add a TMDB API key for live details."}
       </p>
     );
@@ -446,7 +453,7 @@ export function ResultsView({ canSwipeTogether }: { canSwipeTogether: boolean })
             aria-expanded={filtersOpen}
             aria-controls="filters"
             onClick={() => setFiltersOpen(!filtersOpen)}
-            className={`${SECONDARY_BUTTON} flex-1 lg:hidden`}
+            className={`${SECONDARY_BUTTON} flex-1 max-sm:px-2 lg:hidden`}
           >
             <SlidersHorizontal className="size-4" aria-hidden="true" />
             {activeFilters > 0 ? `Filters (${activeFilters})` : "Filters"}

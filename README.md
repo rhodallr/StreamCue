@@ -2,7 +2,7 @@
 
 Pick a few films and series you love, add a mood, and get recommendations across your streaming services.
 
-Built with Next.js (App Router), TypeScript, Tailwind CSS, OpenRouter and TMDB. The API keys are optional: without them the app runs on built-in sample data.
+Built with Next.js (App Router), TypeScript, Tailwind CSS, Groq and TMDB. The API keys are optional: without them the app runs on built-in sample data.
 
 ## Run it locally
 
@@ -28,13 +28,13 @@ Open http://localhost:3000.
 
 | Name | Needed for | Where to get it |
 | --- | --- | --- |
-| `OPENROUTER_API_KEY` | AI picks and "why you'll like this" lines | [OpenRouter](https://openrouter.ai/settings/keys) (free, 50 requests a day) |
-| `OPENAI_API_KEY` | The same, when there is no OpenRouter key | [OpenAI dashboard](https://platform.openai.com/api-keys) (paid) |
+| `GROQ_API_KEY` | AI picks and "why you'll like this" lines | [Groq](https://console.groq.com/keys) (free, 100 requests a day for each of two models) |
+| `OPENROUTER_API_KEY` | Optional backup for Groq | [OpenRouter](https://openrouter.ai/settings/keys) (free, 50 requests a day) |
+| `OPENAI_API_KEY` | The same, when neither key above is set | [OpenAI dashboard](https://platform.openai.com/api-keys) (paid) |
 | `TMDB_API_KEY` | Posters, ratings and streaming availability | [TMDB settings](https://www.themoviedb.org/settings/api) (API key or read access token) |
 | `OMDB_API_KEY` | IMDb and Rotten Tomatoes scores | [OMDb](https://www.omdbapi.com/apikey.aspx) (free, 1,000 lookups a day) |
 | `KV_REST_API_URL` and `KV_REST_API_TOKEN` | Swiping with friends | [Upstash for Redis](https://vercel.com/marketplace/upstash/upstash-kv) on Vercel (free plan), which sets both for you |
 | `NEXT_PUBLIC_REGION` | Availability and currency, `GB` by default | Two-letter country code, such as `US` |
-| `OPENROUTER_MODEL` | Optional, one model to use instead of the free ones in `lib/ai.ts` | [OpenRouter models](https://openrouter.ai/models) |
 | `OPENAI_MODEL` | Optional model override, `gpt-6.1-terra` by default | [OpenAI models](https://developers.openai.com/api/docs/models) |
 
 What you get with each combination:
@@ -72,7 +72,7 @@ git push -u origin main
 ## Deploy to Vercel
 
 1. Go to https://vercel.com/new and import the repository. Vercel detects Next.js, so leave the build settings alone.
-2. Open **Environment Variables** and add `OPENROUTER_API_KEY`, `TMDB_API_KEY`, `OMDB_API_KEY` and `NEXT_PUBLIC_REGION`.
+2. Open **Environment Variables** and add `GROQ_API_KEY`, `TMDB_API_KEY`, `OMDB_API_KEY` and `NEXT_PUBLIC_REGION`.
 3. Select **Deploy**.
 
 To change a variable later, edit it under the project's **Settings → Environment Variables**, then redeploy. `NEXT_PUBLIC_REGION` is built into the app, so it only changes on a new deployment.
@@ -80,7 +80,7 @@ To change a variable later, edit it under the project's **Settings → Environme
 ## Before you share it widely
 
 - **AI requests are limited.** `/api/recommend` is public and each batch uses one AI request, shared by everyone on the site. When the daily limit runs out, picks carry on without AI. If you use a paid key, set a spending limit and add a rate-limit rule for that path in Vercel Firewall.
-- **Free models come and go.** If AI picks stop, the `x-ai-status` header on `/api/recommend` responses with `"source": "ai"` says why. To switch, choose another at https://openrouter.ai/models and set `OPENROUTER_MODEL`. The free models may keep and train on what they're sent: picked titles, moods, typed vibes and reactions to suggestions, but never names. The page says so under the vibe box. OpenRouter also has to be told to allow this, under free models in its [privacy settings](https://openrouter.ai/settings/privacy). To keep requests private, use a paid model such as `prime-intellect/intellect-4`, set `data_collection` to `"deny"` in `lib/ai.ts` and remove the note in `components/TasteFields.tsx`.
+- **Free models come and go.** If AI picks stop, the `x-ai-status` header on `/api/recommend` responses with `"source": "ai"` says why. The models are listed at the top of `lib/ai.ts`. [Groq's agreement](https://console.groq.com/docs/legal/services-agreement) rules out training on requests, and OpenRouter is told to use only hosts that don't collect them. Many of its free models do train on requests, so check before adding one, and keep the note under the vibe box true. Names are never sent.
 - **Prices are estimates.** TMDB says where a title can be rented or bought, but not for how much. The app uses one typical rental and one typical purchase price per country, set in `lib/region.ts`.
 - **Ratings are for non-commercial use.** OMDb licenses its data under CC BY-NC 4.0, so you would need another source for ads or paid plans.
 - **Lists live in the browser.** Saved and seen titles are kept in `localStorage`, so they do not follow someone to another device.

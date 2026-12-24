@@ -96,7 +96,7 @@ beforeEach(() => {
   vi.stubEnv("OPENAI_API_KEY", "");
   vi.stubEnv("OPENAI_MODEL", "");
   vi.stubEnv("OPENROUTER_API_KEY", "");
-  vi.stubEnv("OPENROUTER_MODEL", "");
+  vi.stubEnv("GROQ_API_KEY", "");
   vi.stubEnv("TMDB_API_KEY", "");
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -149,13 +149,14 @@ describe("with both keys", () => {
     const result = await getRecommendations(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
     expect(result).toMatchObject({ picks: "ai", metadata: "tmdb" });
     // Tenet comes from TMDB, to make up for the titles that were dropped.
-    expect(result.recommendations.map(({ title }) => title)).toEqual(["Memento", "Tenet"]);
-    expect(result.recommendations[0]).toMatchObject({
+    expect(result.recommendations.map(({ title }) => title).sort()).toEqual(["Memento", "Tenet"]);
+    const memento = result.recommendations.find(({ title }) => title === "Memento");
+    expect(memento).toMatchObject({
       title: "Memento", imdbId: "tt0000002", rating: 8.2, genres: ["Thriller"], reason: "Because you like puzzles.",
       posterUrl: "https://image.tmdb.org/t/p/w500/2.jpg",
       watchUrl: "https://www.themoviedb.org/movie/1/watch?locale=GB",
     });
-    expect(result.recommendations[0]?.offers.map(({ type, platform }) => [type, platform])).toEqual([
+    expect(memento?.offers.map(({ type, platform }) => [type, platform])).toEqual([
       ["subscription", "netflix"],
       ["rent", "apple"],
       ["rent", "prime"],
@@ -215,8 +216,8 @@ describe("with an OpenRouter key", () => {
     const people = [{ name: "Priyanka", taste: selection }];
     const result = await recommend(selection, [], NO_FEEDBACK, DEFAULT_FILTERS, people);
     expect(result.picks).toBe("ai");
-    expect(result.recommendations.map(({ title }) => title)).toEqual(["Memento", "Tenet"]);
-    expect(requests[0]).toMatchObject({ provider: { data_collection: "allow", require_parameters: true }, response_format: { type: "json_object" } });
+    expect(result.recommendations.map(({ title }) => title).sort()).toEqual(["Memento", "Tenet"]);
+    expect(requests[0]).toMatchObject({ provider: { data_collection: "deny", require_parameters: true }, response_format: { type: "json_object" } });
     expect(JSON.stringify(requests[0])).not.toContain("Priyanka");
   });
 
@@ -225,14 +226,14 @@ describe("with an OpenRouter key", () => {
     const { recommendWithAi } = await import("@/lib/recommend");
     const { getAiStatus } = await import("@/lib/ai");
     expect((await recommendWithAi(selection, [], NO_FEEDBACK, DEFAULT_FILTERS)).recommendations).toEqual([]);
-    expect(getAiStatus()).toMatch(/^openrouter: error-404-privacy/);
+    expect(getAiStatus()).toMatch(/^z-ai\S+ error-404-privacy/);
   });
 
   it("moves on to the next model when a host is busy", async () => {
     respond = () => json({ error: { code: 429, message: "Provider returned error", metadata: { provider_name: "Busy Host" } } }, 429);
     const { recommendWithAi } = await import("@/lib/recommend");
     await recommendWithAi(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
-    expect(new Set(requests.map(({ model }) => model)).size).toBe(4);
+    expect(new Set(requests.map(({ model }) => model)).size).toBe(2);
   });
 
   it("carries on without AI once the daily limit is used up", async () => {
@@ -243,7 +244,36 @@ describe("with an OpenRouter key", () => {
       expect(result.picks).toBe("tmdb");
       expect(result.recommendations.length).toBeGreaterThan(0);
     }
-    expect(requests).toHaveLength(1);
+    // Once for each model, and never again.
+    expect(requests).toHaveLength(2);
+  });
+});
+
+describe("with a Groq key", () => {
+  it("asks the next Groq model when the first has used up its limit, and remembers", async () => {
+    vi.stubEnv("GROQ_API_KEY", "gsk-test");
+    vi.stubEnv("OPENROUTER_API_KEY", "or-test");
+    vi.stubEnv("TMDB_API_KEY", "test-key");
+    vi.resetModules();
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.hostname !== "api.groq.com") return tmdbResponse(url);
+      const body = JSON.parse(String(init?.body)) as { model: string; response_format: unknown };
+      asked.push(body.model);
+      expect(body.response_format).toMatchObject({ type: "json_schema", json_schema: { strict: true } });
+      if (body.model.endsWith("120b")) {
+        return new Response(JSON.stringify({ error: { message: "Rate limit reached on requests per day" } }), { status: 429, headers: { "content-type": "application/json", "retry-after": "600" } });
+      }
+      const content = JSON.stringify({ recommendations: [{ title: "Memento", year: 2000, type: "movie", genres: ["Thriller"], reason: "A puzzle." }] });
+      return json({ id: "1", object: "chat.completion", created: 1, model: body.model, choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", refusal: null, content } }] });
+    });
+    const { recommendWithAi } = await import("@/lib/recommend");
+    for (let batch = 0; batch < 2; batch++) {
+      const { recommendations } = await recommendWithAi(selection, [], NO_FEEDBACK, DEFAULT_FILTERS);
+      expect(recommendations.map(({ title }) => title)).toEqual(["Memento"]);
+    }
+    expect(asked).toEqual(["openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-20b"]);
   });
 });
 

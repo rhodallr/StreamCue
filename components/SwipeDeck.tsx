@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Clock, Eye, Undo2, X } from "lucide-react";
+import { Bookmark, Check, Clock, Eye, MoveHorizontal, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import type { AvailabilityFilter, Decision, Recommendation } from "@/types";
 import { Poster } from "@/components/Poster";
@@ -17,6 +17,17 @@ const FLICK_SPEED = 0.6;
 const TAP_SLOP = 8;
 const EXIT_MS = 220;
 const CARDS_IN_VIEW = 3;
+/** Matches the length of the swipe-demo animation. */
+const DEMO_MS = 3600;
+const HAS_SWIPED_KEY = "streamcue:has-swiped";
+
+function hasSwiped(): boolean {
+  try {
+    return localStorage.getItem(HAS_SWIPED_KEY) !== null;
+  } catch {
+    return true;
+  }
+}
 
 interface SwipeDeckProps {
   items: readonly Recommendation[];
@@ -45,17 +56,18 @@ interface Exit {
 function exitTransform(decision: Decision): string {
   if (decision === "saved") return "translateX(130%) rotate(16deg)";
   if (decision === "passed") return "translateX(-130%) rotate(-16deg)";
+  if (decision === "maybe") return "translateY(30%) scale(0.9)";
   return "translateY(-30%) scale(0.9)";
 }
 
-function Stamp({ side, strength, children }: { side: "left" | "right"; strength: number; children: ReactNode }) {
+function Stamp({ side, strength, demo, children }: { side: "left" | "right"; strength: number; demo: boolean; children: ReactNode }) {
   return (
     <span
       aria-hidden="true"
       style={{ opacity: Math.min(1, Math.max(0, strength)) }}
       className={`absolute top-5 z-10 rounded-lg border-3 px-3 py-1 text-xl font-extrabold ${
         side === "left" ? "left-5 -rotate-12 border-cue bg-canvas/70 text-cue" : "right-5 rotate-12 border-ink bg-canvas/70 text-ink"
-      }`}
+      } ${demo ? (side === "left" ? "animate-swipe-demo-yes" : "animate-swipe-demo-no") : ""}`}
     >
       {children}
     </span>
@@ -66,20 +78,29 @@ export function SwipeDeck({ items, availability, onDecide, onUndo, isGroup = fal
   const [drag, setDrag] = useState<Drag | null>(null);
   const [exit, setExit] = useState<Exit | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  // Shown until someone swipes for the first time. The deck only ever renders in the browser, so this is safe.
+  const [demo, setDemo] = useState(() => !hasSwiped());
   const wasDragged = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const top = items[0];
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  useEffect(() => {
+    if (!demo) return;
+    const end = setTimeout(() => setDemo(false), DEMO_MS);
+    return () => clearTimeout(end);
+  }, [demo]);
+
   function decide(decision: Decision) {
     if (!top || exit) return;
+    setDemo(false);
     setDrag(null);
     setExit({ id: top.id, decision });
     timer.current = setTimeout(() => {
       setExit(null);
       onDecide(top, decision);
-      const outcome = { saved: isGroup ? "liked" : "added to your list", passed: "skipped", watched: "marked as seen" }[decision];
+      const outcome = { saved: isGroup ? "liked" : "added to your list", maybe: "added to your maybes", passed: "skipped", watched: "marked as seen" }[decision];
       setAnnouncement(`${top.title} ${outcome}. ${items[1] ? `Next: ${items[1].title}.` : ""}`);
     }, EXIT_MS);
   }
@@ -103,6 +124,7 @@ export function SwipeDeck({ items, availability, onDecide, onUndo, isGroup = fal
   function handlePointerDown(event: PointerEvent<HTMLElement>) {
     if (exit || drag || (event.pointerType === "mouse" && event.button !== 0)) return;
     wasDragged.current = false;
+    setDemo(false);
     setDrag({
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -132,8 +154,16 @@ export function SwipeDeck({ items, availability, onDecide, onUndo, isGroup = fal
     const x = drag.moved ? event.clientX - drag.startX : 0;
     const speed = Math.abs(x) / Math.max(1, event.timeStamp - drag.startedAt);
     const isSwipe = Math.abs(x) > SWIPE_DISTANCE || (Math.abs(x) > FLICK_DISTANCE && speed > FLICK_SPEED);
-    if (isSwipe) decide(x > 0 ? "saved" : "passed");
-    else setDrag(null);
+    if (!isSwipe) {
+      setDrag(null);
+      return;
+    }
+    try {
+      localStorage.setItem(HAS_SWIPED_KEY, "1");
+    } catch {
+      // The demo then plays again next time.
+    }
+    decide(x > 0 ? "saved" : "passed");
   }
 
   function handleClickCapture(event: MouseEvent<HTMLElement>) {
@@ -145,7 +175,7 @@ export function SwipeDeck({ items, availability, onDecide, onUndo, isGroup = fal
   }
 
   const roundButton =
-    "inline-flex h-14 items-center justify-center gap-2 rounded-full border px-6 font-semibold transition-colors disabled:opacity-50";
+    "inline-flex h-14 items-center justify-center gap-2 rounded-full border px-3 font-semibold transition-colors disabled:opacity-50";
 
   return (
     <div className="mx-auto w-full max-w-sm">
@@ -181,12 +211,12 @@ export function SwipeDeck({ items, availability, onDecide, onUndo, isGroup = fal
               }}
               className={`col-start-1 row-start-1 flex touch-pinch-zoom flex-col overflow-hidden rounded-3xl border border-line bg-surface shadow-xl shadow-black/40 transition-[transform,opacity] ease-out select-none ${
                 isTop ? "cursor-grab active:cursor-grabbing" : ""
-              }`}
+              } ${isTop && demo ? "animate-swipe-demo" : ""}`}
             >
-              <Stamp side="left" strength={leaving === "saved" ? 1 : offset / SWIPE_DISTANCE}>
+              <Stamp side="left" demo={isTop && demo} strength={leaving === "saved" ? 1 : offset / SWIPE_DISTANCE}>
                 Yes
               </Stamp>
-              <Stamp side="right" strength={leaving === "passed" ? 1 : -offset / SWIPE_DISTANCE}>
+              <Stamp side="right" demo={isTop && demo} strength={leaving === "passed" ? 1 : -offset / SWIPE_DISTANCE}>
                 No
               </Stamp>
 
@@ -224,18 +254,15 @@ export function SwipeDeck({ items, availability, onDecide, onUndo, isGroup = fal
             </article>
           );
         })}
+        {demo && top && (
+          <p className="pointer-events-none absolute inset-x-0 top-24 z-10 mx-auto flex w-max items-center gap-2 rounded-full border border-line bg-canvas px-4 py-2.5 text-sm font-semibold shadow-lg shadow-black/50">
+            <MoveHorizontal className="size-4 text-cue" aria-hidden="true" />
+            Swipe right for yes, left for no
+          </p>
+        )}
       </div>
 
-      <div className="sticky bottom-0 z-10 mt-4 flex touch-manipulation items-center justify-center gap-3 bg-linear-to-t lg:mt-8 from-canvas from-70% to-transparent pt-4 pb-4 lg:pt-5">
-        <button
-          type="button"
-          onClick={() => decide("passed")}
-          disabled={!top}
-          className={`${roundButton} flex-1 border-line bg-surface hover:border-muted/60 hover:bg-raised`}
-        >
-          <X className="size-5" aria-hidden="true" />
-          No
-        </button>
+      <div className="sticky bottom-0 z-10 mt-4 flex touch-manipulation items-center justify-center gap-2 bg-linear-to-t lg:mt-8 from-canvas from-70% to-transparent pt-4 pb-4 lg:pt-5">
         <button
           type="button"
           onClick={() => onUndo?.()}
@@ -246,6 +273,26 @@ export function SwipeDeck({ items, availability, onDecide, onUndo, isGroup = fal
         >
           <Undo2 className="size-4" aria-hidden="true" />
         </button>
+        <button
+          type="button"
+          onClick={() => decide("passed")}
+          disabled={!top}
+          className={`${roundButton} flex-1 border-line bg-surface hover:border-muted/60 hover:bg-raised`}
+        >
+          <X className="size-5" aria-hidden="true" />
+          No
+        </button>
+        {!isGroup && (
+          <button
+            type="button"
+            onClick={() => decide("maybe")}
+            disabled={!top}
+            className={`${roundButton} flex-1 border-line bg-surface hover:border-muted/60 hover:bg-raised`}
+          >
+            <Bookmark className="size-5" aria-hidden="true" />
+            Maybe
+          </button>
+        )}
         <button
           type="button"
           onClick={() => decide("saved")}

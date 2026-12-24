@@ -1,6 +1,7 @@
 import { ArrowRight, Users } from "lucide-react";
 import Link from "next/link";
 import type { TasteSelection } from "@/types";
+import { clearSnapshots } from "@/lib/results-cache";
 import { isEmptySelection, resultsQuery, serializeSelection } from "@/lib/query";
 
 interface SelectionBarProps {
@@ -50,11 +51,11 @@ export function SelectionBar({ selection, onClear, canSwipeTogether }: Selection
           </Link>
         )}
         {empty ? (
-          <button type="button" disabled className={`${buttonClass} bg-line text-muted`}>
+          <button type="button" disabled className={`${buttonClass} bg-line text-muted max-sm:hidden`}>
             Get Recommendations
           </button>
         ) : (
-          <Link href={`/results?${resultsQuery(selection)}`} className={`${buttonClass} bg-cue text-cue-ink hover:bg-cue/85`}>
+          <Link href={`/results?${resultsQuery(selection)}`} onClick={clearSnapshots} className={`${buttonClass} bg-cue text-cue-ink hover:bg-cue/85`}>
             Get Recommendations
             <ArrowRight className="size-4 max-sm:hidden" aria-hidden="true" />
           </Link>

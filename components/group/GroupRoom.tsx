@@ -10,7 +10,7 @@ import { GroupResults } from "@/components/group/GroupResults";
 import { JoinGroup } from "@/components/group/JoinGroup";
 import { Lobby } from "@/components/group/Lobby";
 import { MatchList } from "@/components/group/MatchList";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/group/styles";
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/styles";
 import { SwipeDeck } from "@/components/SwipeDeck";
 import { GroupClient } from "@/lib/group/client";
 import { MIN_MEMBERS } from "@/lib/group/constants";

@@ -100,7 +100,7 @@ export interface CriticRatings {
 }
 
 /** What someone did with a recommendation. */
-export type Decision = "saved" | "passed" | "watched";
+export type Decision = "saved" | "maybe" | "passed" | "watched";
 
 /** Reactions to earlier recommendations, used to steer the next batch. */
 export interface Feedback {

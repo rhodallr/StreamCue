@@ -2,34 +2,30 @@
 
 import { Download, LoaderCircle, Share2 } from "lucide-react";
 import { useState } from "react";
-import type { Recommendation } from "@/types";
-import type { BridgePick } from "@/types/group";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/group/styles";
-import { drawMatchImage } from "@/lib/group/image";
-
-const FILE_NAME = "streamcue-matches.png";
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/styles";
+import { drawListImage, type ListImageOptions } from "@/lib/list-image";
 
 function canShareImages(): boolean {
-  return Boolean(navigator.canShare?.({ files: [new File([], FILE_NAME, { type: "image/png" })] }));
+  return Boolean(navigator.canShare?.({ files: [new File([], "list.png", { type: "image/png" })] }));
 }
 
-function download(blob: Blob): void {
+function download(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = FILE_NAME;
+  link.download = fileName;
   link.click();
   // Some browsers read the file after the click returns.
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-interface SaveImageProps {
-  names: readonly string[];
-  matches: readonly Recommendation[];
-  pick: BridgePick | null;
+interface SaveImageProps extends ListImageOptions {
+  fileName: string;
+  /** For places where something else is the main action. */
+  secondary?: boolean;
 }
 
-export function SaveImage(props: SaveImageProps) {
+export function SaveImage({ fileName, secondary = false, ...image }: SaveImageProps) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -37,7 +33,7 @@ export function SaveImage(props: SaveImageProps) {
     setBusy(true);
     setFailed(false);
     try {
-      await deliver(await drawMatchImage(props));
+      await deliver(await drawListImage(image));
     } catch (error) {
       // Closing the share sheet is not a failure.
       setFailed(!(error instanceof DOMException && error.name === "AbortError"));
@@ -47,14 +43,14 @@ export function SaveImage(props: SaveImageProps) {
 
   return (
     <>
-      <button type="button" onClick={() => save(download)} disabled={busy} className={PRIMARY_BUTTON}>
+      <button type="button" onClick={() => save((blob) => download(blob, fileName))} disabled={busy} className={secondary ? SECONDARY_BUTTON : PRIMARY_BUTTON}>
         {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
         Download as image
       </button>
       {canShareImages() && (
         <button
           type="button"
-          onClick={() => save((blob) => navigator.share({ files: [new File([blob], FILE_NAME, { type: "image/png" })] }))}
+          onClick={() => save((blob) => navigator.share({ files: [new File([blob], fileName, { type: "image/png" })] }))}
           disabled={busy}
           className={SECONDARY_BUTTON}
         >

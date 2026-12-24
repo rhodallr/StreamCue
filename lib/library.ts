@@ -6,6 +6,8 @@ import { includesTitle, isSameTitle } from "@/lib/titles";
 interface Library {
   /** Newest first. */
   saved: Recommendation[];
+  /** Not a yes yet. Also newest first. */
+  maybe: Recommendation[];
   /** Titles marked "I've seen this", which are never recommended again. */
   watched: TitleRef[];
   /** Recent "No"s, so the next visit brings something new. */
@@ -13,7 +15,7 @@ interface Library {
 }
 
 const KEY = "streamcue:library";
-const EMPTY: Library = { saved: [], watched: [], passed: [] };
+const EMPTY: Library = { saved: [], maybe: [], watched: [], passed: [] };
 const MAX_PASSED = 500;
 const listeners = new Set<() => void>();
 let current: Library | null = null;
@@ -21,7 +23,7 @@ let current: Library | null = null;
 function load(): Library {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Library> | null;
-    return { saved: stored?.saved ?? [], watched: stored?.watched ?? [], passed: stored?.passed ?? [] };
+    return { saved: stored?.saved ?? [], maybe: stored?.maybe ?? [], watched: stored?.watched ?? [], passed: stored?.passed ?? [] };
   } catch {
     return EMPTY;
   }
@@ -65,7 +67,19 @@ export function useLibrary(): Library {
 const without = <T extends TitleRef>(list: readonly T[], title: TitleRef) => list.filter((entry) => !isSameTitle(entry, title));
 
 export function saveTitle(item: Recommendation): void {
-  update((library) => (includesTitle(library.saved, item) ? library : { ...library, saved: [item, ...library.saved] }));
+  update((library) => ({
+    ...library,
+    saved: includesTitle(library.saved, item) ? library.saved : [item, ...library.saved],
+    maybe: without(library.maybe, item),
+  }));
+}
+
+export function markMaybe(item: Recommendation): void {
+  update((library) => ({ ...library, maybe: [item, ...without(library.maybe, item)] }));
+}
+
+export function removeMaybe(title: TitleRef): void {
+  update((library) => ({ ...library, maybe: without(library.maybe, title) }));
 }
 
 export function removeSaved(title: TitleRef): void {
@@ -76,6 +90,7 @@ export function markWatched({ title, year, type }: TitleRef): void {
   update((library) => ({
     ...library,
     saved: without(library.saved, { title, year, type }),
+    maybe: without(library.maybe, { title, year, type }),
     watched: [...without(library.watched, { title, year, type }), { title, year, type }],
   }));
 }

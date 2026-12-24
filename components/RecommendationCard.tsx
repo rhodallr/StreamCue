@@ -1,4 +1,4 @@
-import { Check, Eye, X } from "lucide-react";
+import { Bookmark, Check, Eye, X } from "lucide-react";
 import type { AvailabilityFilter, Decision, Recommendation } from "@/types";
 import { Poster } from "@/components/Poster";
 import { Ratings } from "@/components/Ratings";
@@ -14,6 +14,7 @@ interface RecommendationCardProps {
 const ACTIONS = [
   { decision: "passed", label: "No", Icon: X },
   { decision: "watched", label: "Seen", Icon: Eye },
+  { decision: "maybe", label: "Maybe", Icon: Bookmark },
   { decision: "saved", label: "Yes", Icon: Check },
 ] as const;
 
@@ -33,13 +34,13 @@ export function RecommendationCard({ item, availability, onDecide }: Recommendat
         <p className="text-sm leading-relaxed text-pretty">{item.reason}</p>
         <div className="mt-auto space-y-3">
           <WatchInfo item={item} availability={availability} />
-          <div className="flex gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             {ACTIONS.map(({ decision, label, Icon }) => (
               <button
                 key={decision}
                 type="button"
                 onClick={() => onDecide(item, decision)}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-line py-2 text-sm font-medium transition-colors hover:border-cue hover:bg-cue/15"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line py-2 text-sm font-medium transition-colors hover:border-cue hover:bg-cue/15"
               >
                 <Icon className="size-4" aria-hidden="true" />
                 {label}

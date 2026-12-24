@@ -8,6 +8,9 @@ import { TitleSearch } from "@/components/TitleSearch";
 import { MAX_TITLES, MAX_VIBE_LENGTH, MOODS } from "@/lib/constants";
 import { includesTitle, isSameTitle } from "@/lib/titles";
 
+/** Phones start with this many titles, which the first starters are chosen for. */
+const SHORT_LIST = 8;
+
 interface TasteFieldsProps {
   starters: TitleSummary[];
   selection: TasteSelection;
@@ -22,6 +25,8 @@ export function TasteFields({ starters, selection, onChange }: TasteFieldsProps)
       .filter((title) => !includesTitle(starters, title))
       .map((title) => ({ ...title, id: `picked-${title.type}-${title.year}-${title.title}`, posterUrl: null })),
   );
+
+  const [showAll, setShowAll] = useState(false);
 
   const isSelected = (title: TitleSummary) => includesTitle(selection.titles, title);
   const atLimit = selection.titles.length >= MAX_TITLES;
@@ -47,7 +52,7 @@ export function TasteFields({ starters, selection, onChange }: TasteFieldsProps)
         <h2 id="titles-heading" className="text-xl font-semibold tracking-tight">
           What have you loved?
         </h2>
-        <p className="mt-1 mb-4 text-muted">Search for anything you’ve seen, or pick from these.</p>
+        <p className="mt-1 mb-4 text-muted">Two or three is enough for us to learn your taste. Search, or tap any of these.</p>
         <TitleSearch isSelected={isSelected} onToggle={toggleTitle} />
         {atLimit && (
           <p role="status" className="mt-3 text-sm text-muted">
@@ -55,10 +60,24 @@ export function TasteFields({ starters, selection, onChange }: TasteFieldsProps)
           </p>
         )}
         <div className="mt-4 flex flex-wrap gap-2.5">
-          {[...added, ...starters].map((title) => (
+          {added.map((title) => (
             <TitlePill key={title.id} title={title} selected={isSelected(title)} onToggle={() => toggleTitle(title)} />
           ))}
+          {starters.map((title, index) => (
+            <div key={title.id} className={`max-w-full ${index >= SHORT_LIST && !showAll && !isSelected(title) ? "max-sm:hidden" : ""}`}>
+              <TitlePill title={title} selected={isSelected(title)} onToggle={() => toggleTitle(title)} />
+            </div>
+          ))}
         </div>
+        {!showAll && starters.length > SHORT_LIST && (
+          <button
+            type="button"
+            onClick={() => setShowAll(true)}
+            className="mt-3 min-h-11 w-full rounded-xl border border-line text-sm font-semibold transition-colors hover:bg-raised sm:hidden"
+          >
+            Show more titles
+          </button>
+        )}
       </section>
 
       <section aria-labelledby="moods-heading" className="mt-12">
@@ -86,7 +105,7 @@ export function TasteFields({ starters, selection, onChange }: TasteFieldsProps)
           aria-describedby="ai-note"
         />
         <p id="ai-note" className="mt-2 max-w-2xl text-sm text-pretty text-muted">
-          Your picks and what you type here may be used to train AI models, so leave out anything personal.
+          We send your picks and this text to an AI service to choose titles. It doesn’t train on them, but leave out anything personal.
         </p>
       </section>
     </>

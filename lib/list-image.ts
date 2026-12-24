@@ -1,6 +1,5 @@
 import type { Recommendation } from "@/types";
-import type { BridgePick } from "@/types/group";
-import { describeLength, listNames, typeLabel } from "@/lib/titles";
+import { describeLength, typeLabel } from "@/lib/titles";
 
 const WIDTH = 1080;
 const MARGIN = 72;
@@ -15,11 +14,12 @@ const COLORS = { canvas: "#101317", ink: "#f3f1ec", muted: "#a0a8b1", cue: "#ff9
 
 type Context = CanvasRenderingContext2D;
 
-interface MatchImageOptions {
-  names: readonly string[];
-  matches: readonly Recommendation[];
-  /** Drawn instead of the matches when there were none. */
-  pick: BridgePick | null;
+export interface ListImageOptions {
+  headline: string;
+  summary: string;
+  items: readonly Recommendation[];
+  /** Why the title suits each person, drawn below it. */
+  reasons?: readonly { name: string; reason: string }[];
 }
 
 function font(size: number, weight: number): string {
@@ -139,9 +139,8 @@ function columnsFor(count: number): number {
   return count <= 9 ? 3 : 4;
 }
 
-/** Draws the group's matches, or their bridge pick, as a picture to keep or send. */
-export async function drawMatchImage({ names, matches, pick }: MatchImageOptions): Promise<Blob> {
-  const items = pick ? [pick.item] : matches;
+/** Draws a list of titles as a picture to keep or send. */
+export async function drawListImage({ headline: headlineText, summary, items, reasons: reasonTexts = [] }: ListImageOptions): Promise<Blob> {
   const [posters] = await Promise.all([
     Promise.all(items.map((item) => loadPoster(item.posterUrl))),
     // Rejects on phones without Arial, which backs up the main font, so carry on with what has loaded.
@@ -160,7 +159,7 @@ export async function drawMatchImage({ names, matches, pick }: MatchImageOptions
   do {
     headlineSize -= 8;
     context.font = font(headlineSize, 800);
-    headline = wrapEvenly(context, listNames(names), inner, 10);
+    headline = wrapEvenly(context, headlineText, inner, 10);
   } while (headline.length > 3 && headlineSize > 52);
   const headlineTop = MARGIN + 44 + 76;
   const headlineBottom = headlineTop + headline.length * headlineSize * 0.98;
@@ -181,7 +180,7 @@ export async function drawMatchImage({ names, matches, pick }: MatchImageOptions
 
   const reasonSize = 32;
   context.font = font(reasonSize, 500);
-  const reasons = (pick?.reasons ?? []).map(({ name, reason }) => ({ name, lines: wrap(context, reason, inner, 4) }));
+  const reasons = reasonTexts.map(({ name, reason }) => ({ name, lines: wrap(context, reason, inner, 4) }));
   const reasonsHeight = reasons.reduce((total, { lines }) => total + 48 + lines.length * reasonSize * 1.35 + 28, 0);
 
   const contentHeight = rows * rowHeight - GAP + reasonsHeight + (reasons.length > 0 ? 24 : 0);
@@ -205,7 +204,6 @@ export async function drawMatchImage({ names, matches, pick }: MatchImageOptions
   context.font = font(headlineSize, 800);
   drawLines(context, headline, MARGIN, headlineTop + headlineSize * 0.8, headlineSize * 0.98);
   context.font = font(40, 700);
-  const summary = pick ? "Our pick to watch together" : items.length === 1 ? "Our match to watch together" : `Our ${items.length} matches to watch together`;
   context.fillText(summary, MARGIN, headlineBottom + 48);
 
   const gridTop = postersTop + slack / 2;

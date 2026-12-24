@@ -6,6 +6,7 @@ import { BATCH_SIZE } from "@/lib/constants";
 import { isAiAvailable, pickWithAi, type AiPick } from "@/lib/ai";
 import { matchesFilters } from "@/lib/filters";
 import { findSample, recommendFromSamples, toDetails } from "@/lib/recommend-local";
+import { shuffle } from "@/lib/random";
 import { recommendFromTmdb } from "@/lib/recommend-tmdb";
 import { includesTitle, normalizeTitle } from "@/lib/titles";
 import { findOnTmdb, getTmdbDetails, hasTmdbKey } from "@/lib/tmdb";
@@ -83,7 +84,7 @@ export async function recommendWithAi(
     const recommendations = withoutRepeats(enriched, seen)
       .filter((item) => metadata === "sample" || matchesFilters(item, filters))
       .slice(0, BATCH_SIZE);
-    return { recommendations, picks: "ai", metadata };
+    return { recommendations: shuffle(recommendations), picks: "ai", metadata };
   } catch (error) {
     logFailure("AI", error);
     return { recommendations: [], picks: "ai", metadata };
@@ -108,7 +109,7 @@ export async function recommendWithoutAi(
 }
 
 /**
- * A full batch in one go: the AI's picks first, then others to make up the number.
+ * A full batch in one go: the AI's picks, shuffled in with others to make up the number.
  * `people` is only given when a group is choosing together.
  */
 export async function getRecommendations(
@@ -122,5 +123,5 @@ export async function getRecommendations(
   if (found.length >= BATCH_SIZE) return { recommendations: found, picks: "ai", metadata };
   const extra = await recommendWithoutAi(selection, [...exclude, ...found], feedback, filters);
   if (found.length === 0) return extra;
-  return { recommendations: [...found, ...extra.recommendations].slice(0, BATCH_SIZE), picks: "ai", metadata };
+  return { recommendations: shuffle([...found, ...extra.recommendations].slice(0, BATCH_SIZE)), picks: "ai", metadata };
 }

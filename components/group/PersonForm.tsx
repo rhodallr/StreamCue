@@ -2,7 +2,7 @@
 
 import { LoaderCircle } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { PRIMARY_BUTTON } from "@/components/group/styles";
+import { PRIMARY_BUTTON } from "@/components/styles";
 import { MAX_NAME_LENGTH } from "@/lib/group/constants";
 import { readName } from "@/lib/group/client";
 

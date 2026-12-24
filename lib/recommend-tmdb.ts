@@ -3,6 +3,7 @@ import "server-only";
 import type { Feedback, Filters, Genre, MediaType, Recommendation, TasteSelection, TitleRef } from "@/types";
 import { BATCH_SIZE, getMood } from "@/lib/constants";
 import { matchesFilters } from "@/lib/filters";
+import { sample, shuffle } from "@/lib/random";
 import { REGION } from "@/lib/region";
 import { indexTitles } from "@/lib/titles";
 import {
@@ -31,6 +32,11 @@ const CHANCE = 0.45;
 const PATIENCE_MS = 3000;
 /** Share of the usual number of votes a title needs. */
 const REACH = { broad: 1, niche: 0.2, rare: 0.03 } as const;
+
+/** With this many ratings, most people have seen a title or decided against it. Series get fewer ratings. */
+const FAMOUS_VOTES: Record<MediaType, number> = { movie: 6000, tv: 1500 };
+/** Two in five cards are famous, so there's something to recognise and more to discover. */
+const FAME_PATTERN = [false, true, false, false, true] as const;
 
 /** Keywords about how a title was made or how it feels, which don't say what it's about. */
 const NOT_A_THEME =
@@ -88,14 +94,6 @@ function pairs<T>(items: readonly T[]): [T, T][] {
 
 const isPresent = <T>(value: T | null): value is T => value !== null;
 
-function sample<T>(items: readonly T[], count: number): T[] {
-  return items
-    .map((item) => ({ item, order: Math.random() }))
-    .sort((a, b) => a.order - b.order)
-    .slice(0, count)
-    .map(({ item }) => item);
-}
-
 async function findSeeds(titles: readonly TitleRef[]): Promise<Seed[]> {
   const seeds = await Promise.all(
     titles.map(async (title) => {
@@ -132,6 +130,23 @@ function similarity(genres: readonly Genre[], taste: ReadonlyMap<Genre, number>)
 function quality({ score, votes }: TmdbMatch): number {
   const settled = ((score ?? 0) * votes + 6.3 * 300) / (votes + 300);
   return Math.min(1, Math.max(-1, (settled - 6.3) / 2));
+}
+
+const isFamous = ({ votes, type }: TmdbMatch) => votes >= FAMOUS_VOTES[type];
+
+/** A little-known title has to be good to be worth a card. */
+const isUnprovenGem = (match: TmdbMatch) => !isFamous(match) && ((match.score ?? 0) < 6.6 || match.votes < 40);
+
+/** Alternates famous and lesser-known titles, starting with a lesser-known one. */
+function mixByFame<T>(items: readonly T[], getMatch: (item: T) => TmdbMatch): T[] {
+  const famous = items.filter((item) => isFamous(getMatch(item)));
+  const others = items.filter((item) => !isFamous(getMatch(item)));
+  const mixed: T[] = [];
+  while (famous.length + others.length > 0) {
+    const [first, second] = FAME_PATTERN[mixed.length % FAME_PATTERN.length] ? [famous, others] : [others, famous];
+    mixed.push(...(first.length > 0 ? first : second).splice(0, 1));
+  }
+  return mixed;
 }
 
 /** The searches worth making for this viewer in one format. */
@@ -308,7 +323,8 @@ export async function recommendFromTmdb(
     quality(match) * 0.5 +
     (languages.has(match.language) ? 0.3 : 0) +
     (filters.format === "all" ? formatShare(match.type) * 0.25 : 0) -
-    match.genres.filter((genre) => avoid.has(genre)).length * 0.5;
+    match.genres.filter((genre) => avoid.has(genre)).length * 0.5 -
+    (isUnprovenGem(match) ? 0.8 : 0);
 
   async function followSeeds() {
     await Promise.all(
@@ -327,7 +343,7 @@ export async function recommendFromTmdb(
     );
   }
 
-  const found: Recommendation[] = [];
+  const found: { match: TmdbMatch; item: Recommendation }[] = [];
   const checked = new Set<string>();
   const types = (["movie", "tv"] as const).filter((type) => filters.format === "all" || filters.format === type);
   for (const round of ROUNDS) {
@@ -340,7 +356,9 @@ export async function recommendFromTmdb(
     ]);
 
     const fresh = [...candidates.values()].filter(({ match }) => !checked.has(match.id));
-    const queue = arrange(fresh.map((candidate) => ({ candidate, score: score(candidate) + Math.random() * CHANCE })), MAX_LOOKUPS);
+    const scored = fresh.map((candidate) => ({ candidate, score: score(candidate) + Math.random() * CHANCE }));
+    const best = [true, false].flatMap((famous) => arrange(scored.filter(({ candidate }) => isFamous(candidate.match) === famous), MAX_LOOKUPS));
+    const queue = mixByFame(best, ({ match }) => match).slice(0, MAX_LOOKUPS);
     while (found.length < BATCH_SIZE && queue.length > 0) {
       // Only a full lookup shows where a title streams, so some won't fit and need replacing.
       const next = queue.splice(0, BATCH_SIZE - found.length);
@@ -349,10 +367,11 @@ export async function recommendFromTmdb(
         checked.add(candidate.match.id);
         const { details, keywords } = looked[index] ?? { details: null, keywords: [] };
         if (!details || !matchesFilters(details, filters)) return;
-        found.push({ ...details, reason: explain(candidate, details.genres, keywords, seeds, selection.moods) });
+        found.push({ match: candidate.match, item: { ...details, reason: explain(candidate, details.genres, keywords, seeds, selection.moods) } });
       });
     }
     if (found.length >= BATCH_SIZE) break;
   }
-  return found;
+  // Shuffled, so that starting again never opens with the same few cards.
+  return mixByFame(shuffle(found), ({ match }) => match).map(({ item }) => item);
 }

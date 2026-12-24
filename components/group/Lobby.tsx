@@ -4,7 +4,7 @@ import { Check, Copy, LoaderCircle, Share2, X } from "lucide-react";
 import { useState } from "react";
 import type { GroupState } from "@/types/group";
 import { QrCode } from "@/components/group/QrCode";
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/group/styles";
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/styles";
 import { MAX_MEMBERS, MIN_MEMBERS } from "@/lib/group/constants";
 
 interface LobbyProps {

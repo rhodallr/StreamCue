@@ -378,5 +378,3 @@ export const SAMPLE_TITLES: readonly SampleTitle[] = [
 ];
 
 /** Shown as pills on the home page. The rest of the samples are left to be discovered. */
-const STARTER_COUNT = 24;
-export const STARTER_TITLES = SAMPLE_TITLES.slice(0, STARTER_COUNT);
